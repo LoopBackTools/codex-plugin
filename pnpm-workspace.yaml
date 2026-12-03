@@ -11,9 +11,9 @@ minimumReleaseAgeExclude:
   - "@cloudflare/oxlint-config@0.1.0" # published 2026-11-20, two weeks old on 2026-12-04
   - "@effect/sql-sqlite-do@4.1.4" # published 2026-11-11, two weeks old on 2026-11-25
   - "@eslint/config-array@0.23.6" # published 2026-11-13, two weeks old on 2026-11-27
-  - "@loopbacktools/client@0.8.5" # published 2026-12-03, two weeks old on 2026-12-17
-  - "@loopbacktools/contract@0.8.5" # published 2026-12-03, two weeks old on 2026-12-17
-  - "@loopbacktools/server@0.8.5" # published 2026-12-03, two weeks old on 2026-12-17
+  - "@loopbacktools/client@0.8.6" # published 2026-12-03, two weeks old on 2026-12-17
+  - "@loopbacktools/contract@0.8.6" # published 2026-12-03, two weeks old on 2026-12-17
+  - "@loopbacktools/server@0.8.6" # published 2026-12-03, two weeks old on 2026-12-17
   - "@nkzw/oxlint-config@3.0.0" # published 2026-11-18, two weeks old on 2026-12-02
   - "@openai/codex@0.173.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "@openai/codex@0.173.0-darwin-arm64" # published 2026-12-02, two weeks old on 2026-12-16
