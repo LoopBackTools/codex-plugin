@@ -43,9 +43,9 @@ working directory. Loopback puts the approval in the inbox, and a box in the ter
 ## A turn's end
 
 `Stop` also calls Loopback's `terminal_answered` with the session, which closes the approvals that session
-left open. The call has 10 seconds, and Loopback answers `{}`: Codex fails the hook on any other words. A turn
-that is sent back is told of each time it ends. When Loopback isn't connected, Codex reports that the hook
-failed, and the turn ends as it would.
+left open. The call has 10 seconds, and asks for no reply (`reply: "none"`), so Loopback answers `{}`: Codex
+fails the hook on any other words. A turn that is sent back is told of each time it ends. When Loopback isn't
+connected, Codex reports that the hook failed, and the turn ends as it would.
 
 ## The MCP server
 

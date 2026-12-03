@@ -176,7 +176,7 @@ describe("the hooks", () => {
 				server: "loopback",
 				tool: "terminal_answered",
 				timeout: 10,
-				input: { v: 1, client: "codex", event: "turn", session: "${session_id}" },
+				input: { v: 1, event: "turn", session: "${session_id}", reply: "none" },
 			},
 		]);
 		expect(HOOK_OPERATIONS).toContain("terminal_answered");

@@ -83,7 +83,7 @@ describe("in a real Codex", { timeout: 60_000 }, () => {
 	it("Loopback is told of a turn's end, and the person sees no failure of it", async () => {
 		const { status, output, ends } = await rig.run([{ say: "Done." }]);
 		expect(status).toBe(0);
-		expect(ends).toEqual([{ v: 1, client: "codex", event: "turn", session: expect.any(String) }]);
+		expect(ends).toEqual([{ v: 1, event: "turn", session: expect.any(String), reply: "none" }]);
 		expect(output).not.toMatch(/hook.*fail/i);
 	});
 

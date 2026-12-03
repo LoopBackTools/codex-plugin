@@ -47,9 +47,9 @@
 						"timeout": 10,
 						"input": {
 							"v": 1,
-							"client": "codex",
 							"event": "turn",
-							"session": "${session_id}"
+							"session": "${session_id}",
+							"reply": "none"
 						}
 					}
 				]
