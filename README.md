@@ -17,6 +17,7 @@ codex mcp login loopback
 
 ```sh
 pnpm install
+pnpm audit
 pnpm typecheck
 pnpm lint
 pnpm format:check
