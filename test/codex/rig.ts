@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
 	cpSync,
@@ -15,6 +15,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text as bodyOf } from "node:stream/consumers";
+import { setTimeout as sleep } from "node:timers/promises";
 import { agentTools } from "../../scripts/agent-tools.ts";
 
 /**
@@ -194,19 +195,14 @@ export interface Rig {
 	readonly run: (steps: ReadonlyArray<Step>, config?: string) => Promise<Run>;
 	/** The project's folder, which is its repository's. */
 	readonly project: string;
-	readonly close: () => void;
+	readonly close: () => Promise<void>;
 }
 
 /** Runs Codex in a home of its own, given nothing of the test's environment but its PATH. */
 const spawnCodex = async (home: string, cwd: string, args: ReadonlyArray<string>) => {
 	const child = spawn(codex, args, {
 		cwd,
-		env: {
-			PATH: process.env["PATH"],
-			HOME: home,
-			CODEX_HOME: join(home, ".codex"),
-			TMPDIR: home,
-		},
+		env: closed(home),
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 
@@ -231,9 +227,89 @@ export interface Installed {
 	readonly configPath: string;
 	/** What installing wrote to config.toml. */
 	readonly config: string;
-	/** The environment Codex runs in: nothing of the test's own but its PATH. */
+	/** The environment Codex runs in. */
 	readonly env: NodeJS.ProcessEnv;
 }
+
+/** What runs from a test's home: each process's id, and its command. */
+const runningFrom = (root: string) =>
+	spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" })
+		.stdout.split("\n")
+		.filter((line) => line.includes(`${root}/`))
+		.map((line) => {
+			const [, pid = "", command = ""] = /^\s*(\d+)\s+(.*)$/.exec(line) ?? [];
+
+			return { pid: Number(pid), command };
+		});
+
+/** How long what Codex had just started, such as git, has to end by itself. */
+const GRACE_MS = 5000;
+
+/**
+ * Deletes a test's home, and refuses one that something still runs from, ending it: a helper of Codex's
+ * would outlive its test, and speak to others meanwhile.
+ */
+export const removeHome = async (root: string) => {
+	const until = Date.now() + GRACE_MS;
+
+	while (runningFrom(root).length > 0 && Date.now() < until) {
+		// oxlint-disable-next-line no-await-in-loop -- one look after another, until nothing is left
+		await sleep(100);
+	}
+
+	const left = runningFrom(root);
+
+	for (const { pid } of left) {
+		try {
+			process.kill(pid, "SIGKILL");
+		} catch {
+			// It ended by itself since.
+		}
+	}
+
+	rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+
+	if (left.length > 0) {
+		throw new Error(
+			`Still running after the test: ${left.map(({ command }) => command).join("; ")}`,
+		);
+	}
+};
+
+/** A proxy nothing answers at: what Codex, or the git it runs, asks of anywhere but this machine fails. */
+const SHUT = "http://127.0.0.1:9";
+
+/** The environment Codex runs in: nothing of the test's own but its PATH, and no way out of this machine. */
+const closed = (home: string): NodeJS.ProcessEnv => ({
+	PATH: process.env["PATH"],
+	HOME: home,
+	CODEX_HOME: join(home, ".codex"),
+	TMPDIR: home,
+	HTTP_PROXY: SHUT,
+	HTTPS_PROXY: SHUT,
+	ALL_PROXY: SHUT,
+	http_proxy: SHUT,
+	https_proxy: SHUT,
+	all_proxy: SHUT,
+	NO_PROXY: "127.0.0.1,localhost",
+	no_proxy: "127.0.0.1,localhost",
+});
+
+/** Codex's settings that report its use, look for updates, or leave a helper running: each off. */
+const QUIET = [
+	"check_for_update_on_startup = false",
+	"[analytics]",
+	"enabled = false",
+	"[otel]",
+	'exporter = "none"',
+	'metrics_exporter = "none"',
+	'trace_exporter = "none"',
+	"[features]",
+	"daemon_auto_start = false",
+	"daemon_updates = false",
+	"in_app_updates = false",
+	"",
+].join("\n");
 
 /** Installs the plugin, its Loopback at `port`, into a new Codex, from a copy of its marketplace. */
 export const install = async (port: number): Promise<Installed> => {
@@ -265,7 +341,7 @@ export const install = async (port: number): Promise<Installed> => {
 		}
 	};
 
-	writeFileSync(configPath, "check_for_update_on_startup = false\n");
+	writeFileSync(configPath, QUIET);
 	await requireOk(["plugin", "marketplace", "add", market]);
 	await requireOk(["plugin", "add", "loopback@loopback"]);
 
@@ -275,12 +351,7 @@ export const install = async (port: number): Promise<Installed> => {
 		project,
 		configPath,
 		config: readFileSync(configPath, "utf8"),
-		env: {
-			PATH: process.env["PATH"],
-			HOME: home,
-			CODEX_HOME: join(home, ".codex"),
-			TMPDIR: home,
-		},
+		env: closed(home),
 	};
 };
 
@@ -339,10 +410,10 @@ export const makeRig = async (): Promise<Rig> => {
 		return { ...ended, requests, calls: [...calls] };
 	};
 
-	const close = () => {
+	const close = async () => {
 		loopbackServer.close();
 		loopbackServer.closeAllConnections();
-		rmSync(root, { recursive: true, force: true });
+		await removeHome(root);
 	};
 
 	return { run, project, close };

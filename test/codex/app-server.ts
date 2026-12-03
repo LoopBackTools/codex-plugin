@@ -1,14 +1,14 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { appendFileSync, existsSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { text as bodyOf } from "node:stream/consumers";
 import { writeFileSync } from "node:fs";
-import { codex, install, json, listen, model, modelConfig } from "./rig.ts";
+import { codex, install, json, listen, model, modelConfig, removeHome } from "./rig.ts";
 import type { JsonObject } from "./rig.ts";
 
 /**
@@ -437,7 +437,7 @@ export const startApproval = async (): Promise<Approval> => {
 				server.closeAllConnections();
 			}
 
-			rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+			await removeHome(root);
 		},
 	};
 };
