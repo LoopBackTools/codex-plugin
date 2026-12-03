@@ -115,7 +115,7 @@ const holding = (seen: (what: Seen) => void, held: Array<Held>) => {
 				],
 			});
 		} else if (method === "tools/call" && params?.name === TURN_ENDED) {
-			reply({ content: [{ type: "text", text: "" }] });
+			reply({ content: [{ type: "text", text: "{}" }] });
 		} else if (method === "tools/call") {
 			hold(id, params?.arguments ?? {}, request, response);
 		} else {

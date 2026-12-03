@@ -32,6 +32,9 @@ update changes a hook.
   tell you how it's going.
 - **Loopback's own tools run without asking you.** They write only to Loopback: to your inbox, and to
   anyone you've shared that ask with. The plugin lists each one by name.
+- **The end of a turn.** The plugin tells Loopback, which closes any approval the session left open. If
+  Codex says a hook failed at the end of a turn, Loopback isn't connected or needs you to sign in
+  (`codex mcp login loopback`). The turn ends as usual.
 - **An hour to reply.** Codex gives up on a tool after five minutes. The plugin gives Loopback's an hour.
 
 ## What it doesn't do

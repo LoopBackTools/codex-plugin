@@ -43,7 +43,7 @@ export type Step =
 /** A tool of Loopback's that the plugin doesn't list as one to run without asking. */
 export const UNLISTED = "unlisted";
 
-/** The tool a turn's end is told with, which answers nothing. */
+/** The tool a turn's end is told with, which answers `{}`. Any other words fail the hook. */
 export const TURN_ENDED = "terminal_answered";
 
 /** A call Loopback was given, and who gave it. */
@@ -186,7 +186,7 @@ const loopback = (calls: Array<LoopbackCall>, ends: Array<JsonObject>) => {
 			});
 		} else if (method === "tools/call" && params?.name === TURN_ENDED) {
 			ends.push(params.arguments ?? {});
-			result({ content: [{ type: "text", text: "" }] });
+			result({ content: [{ type: "text", text: "{}" }] });
 		} else if (method === "tools/call") {
 			calls.push({ tool: params?.name ?? "", input: params?.arguments ?? {} });
 			result({ content: [{ type: "text", text: "They answered: yes." }] });
