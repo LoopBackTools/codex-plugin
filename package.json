@@ -31,6 +31,7 @@
 		"@loopbacktools/client": "0.8.2",
 		"@loopbacktools/contract": "0.8.2",
 		"@loopbacktools/server": "0.8.2",
+		"@openai/codex": "0.173.0",
 		"@oxlint/plugins": "1.94.0",
 		"@types/node": "24.19.2",
 		"effect": "4.1.4",

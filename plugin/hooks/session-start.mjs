@@ -57,7 +57,7 @@ const warning = () => {
 
 const project = projectOf(readEvent().cwd ?? process.cwd());
 
-const context = `The person answers from their Loopback inbox, across all their projects, not from this terminal. Reach them through Loopback's tools, with project: "${project}" in every call: anything you would ask them, or need them to approve or do, goes there and not in your reply. Each tool's description says when to use it. The tools come from the MCP server the Loopback plugin brings, loopback: mcp__loopback__ask_question and the rest. If this session has none of them, Loopback isn't connected here: ask in your reply instead, and tell the person to run \`codex mcp login loopback\`.`;
+const context = `The person answers from their Loopback inbox, across all their projects, not from this terminal. Reach them through Loopback's tools, with project: "${project}" in every call: anything you would ask them, or need them to approve or do, goes there and not in your reply. Each tool's description says when to use it. The tools come from the MCP server the Loopback plugin brings, mcp__loopback: ask_question and the rest. If this session has none of them, Loopback isn't connected here: ask in your reply instead, and tell the person to run \`codex mcp login loopback\`.`;
 
 const message = warning();
 

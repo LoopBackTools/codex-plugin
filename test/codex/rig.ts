@@ -1,0 +1,310 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { text as bodyOf } from "node:stream/consumers";
+import { agentTools } from "../../scripts/agent-tools.ts";
+
+/**
+ * A real Codex, at the version package.json names, with the plugin installed as a person installs it:
+ * from its marketplace, into a home of its own that is deleted after. Its model and its Loopback are
+ * servers on this machine, so nothing leaves it and no account is used. The plugin is a copy whose only
+ * change is the address of its MCP server.
+ */
+
+const repository = join(import.meta.dirname, "..", "..");
+
+const codex = join(repository, "node_modules", ".bin", "codex");
+
+/** A JSON value, as Codex sends one. */
+export type Json = string | number | boolean | null | ReadonlyArray<Json> | JsonObject;
+
+/** A JSON object: its fields, each a JSON value. */
+export type JsonObject = { readonly [key: string]: Json | undefined };
+
+/** What the model answers one request with: words, which end its turn, or a call of a tool. */
+export type Step =
+	| { readonly say: string }
+	| { readonly call: string; readonly namespace?: string; readonly input: JsonObject };
+
+/** A tool of Loopback's that the plugin doesn't list as one to run without asking. */
+export const UNLISTED = "unlisted";
+
+/** A call Loopback was given, and who gave it. */
+export interface LoopbackCall {
+	readonly tool: string;
+	readonly input: JsonObject;
+}
+
+/** What a run of Codex did. */
+export interface Run {
+	readonly status: number | null;
+	readonly output: string;
+	/** Every request the model was sent, as Codex wrote it, in order. */
+	readonly requests: ReadonlyArray<string>;
+	readonly calls: ReadonlyArray<LoopbackCall>;
+}
+
+const listen = async (server: Server) => {
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+
+	// SAFETY: a server listening on a port, as this one is, has an address with that port.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node types a pipe's address too, which this never is.
+	return (server.address() as AddressInfo).port;
+};
+
+const json = (response: ServerResponse, body: JsonObject) => {
+	response.writeHead(200, { "content-type": "application/json" });
+	response.end(JSON.stringify(body));
+};
+
+/** A model that answers each request with the next of its steps, and then with a last word. */
+const model = (steps: ReadonlyArray<Step>, requests: Array<string>) => {
+	let taken = 0;
+
+	const answer = async (request: IncomingMessage, response: ServerResponse) => {
+		const body = await bodyOf(request);
+
+		if (request.url?.includes("/responses") !== true) {
+			json(response, { object: "list", data: [], models: [] });
+
+			return;
+		}
+
+		requests.push(body);
+		const step = steps[taken] ?? { say: "Done." };
+		taken += 1;
+
+		const item: JsonObject =
+			"say" in step
+				? {
+						type: "message",
+						id: `msg_${taken}`,
+						role: "assistant",
+						content: [{ type: "output_text", text: step.say, annotations: [] }],
+					}
+				: {
+						type: "function_call",
+						id: `fc_${taken}`,
+						call_id: `call_${taken}`,
+						name: step.call,
+						namespace: step.namespace,
+						arguments: JSON.stringify(step.input),
+					};
+
+		response.writeHead(200, { "content-type": "text/event-stream" });
+
+		const send = (type: string, data: JsonObject) =>
+			response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+
+		send("response.created", { response: { id: `resp_${taken}` } });
+		send("response.output_item.added", { output_index: 0, item });
+		send("response.output_item.done", { output_index: 0, item });
+		send("response.completed", {
+			response: {
+				id: `resp_${taken}`,
+				output: [item],
+				usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+			},
+		});
+		response.end();
+	};
+
+	return createServer((request, response) => void answer(request, response));
+};
+
+/** One message of MCP's, as this reads it. */
+interface Message {
+	readonly id?: number | string;
+	readonly method?: string;
+	readonly params?: {
+		readonly protocolVersion?: string;
+		readonly name?: string;
+		readonly arguments?: JsonObject;
+	};
+}
+
+/** Loopback's MCP server, with the agent's tools, which answers each call at once. */
+const loopback = (calls: Array<LoopbackCall>) => {
+	const answer = async (request: IncomingMessage, response: ServerResponse) => {
+		const body = await bodyOf(request);
+
+		if (request.method !== "POST" || request.url !== "/mcp") {
+			response.writeHead(request.url === "/mcp" ? 405 : 404);
+			response.end();
+
+			return;
+		}
+
+		// SAFETY: Codex's MCP client sends one JSON-RPC message.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what Codex sends, read as this shape; checking it would add a refusal.
+		const { id, method, params } = JSON.parse(body) as Message;
+
+		if (id === undefined) {
+			response.writeHead(202);
+			response.end();
+
+			return;
+		}
+
+		const result = (value: JsonObject) => json(response, { jsonrpc: "2.0", id, result: value });
+
+		if (method === "initialize") {
+			result({
+				protocolVersion: params?.protocolVersion,
+				capabilities: { tools: {} },
+				serverInfo: { name: "loopback", version: "0" },
+			});
+		} else if (method === "tools/list") {
+			result({
+				// One tool .mcp.json doesn't list, which Codex must ask about.
+				tools: [...agentTools(), UNLISTED].map((name) => ({
+					name,
+					description: `Loopback's ${name}.`,
+					inputSchema: { type: "object", additionalProperties: true },
+				})),
+			});
+		} else if (method === "tools/call") {
+			calls.push({ tool: params?.name ?? "", input: params?.arguments ?? {} });
+			result({ content: [{ type: "text", text: "They answered: yes." }] });
+		} else {
+			result({});
+		}
+	};
+
+	return createServer((request, response) => void answer(request, response));
+};
+
+/** A Codex with the plugin in it. */
+export interface Rig {
+	/** Runs one prompt, the model answering with `steps`, and `config` added to the person's own. */
+	readonly run: (steps: ReadonlyArray<Step>, config?: string) => Promise<Run>;
+	/** The project's folder, which is its repository's. */
+	readonly project: string;
+	readonly close: () => void;
+}
+
+/** Runs Codex in a home of its own, given nothing of the test's environment but its PATH. */
+const spawnCodex = async (home: string, cwd: string, args: ReadonlyArray<string>) => {
+	const child = spawn(codex, args, {
+		cwd,
+		env: {
+			PATH: process.env["PATH"],
+			HOME: home,
+			CODEX_HOME: join(home, ".codex"),
+			TMPDIR: home,
+		},
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+
+	const ended = new Promise<number | null>((resolve) => {
+		child.once("close", resolve);
+	});
+
+	const [out, error, status] = await Promise.all([
+		bodyOf(child.stdout),
+		bodyOf(child.stderr),
+		ended,
+	]);
+
+	return { status, output: `${out}${error}` };
+};
+
+/** Installs the plugin into a new Codex, from a copy of its marketplace. */
+export const makeRig = async (): Promise<Rig> => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "loopback-codex-")));
+	const home = join(root, "home");
+	const market = join(root, "market");
+	const project = join(root, "acme");
+	const configPath = join(home, ".codex", "config.toml");
+	mkdirSync(join(home, ".codex"), { recursive: true });
+	mkdirSync(project);
+
+	const calls: Array<LoopbackCall> = [];
+	const loopbackServer = loopback(calls);
+	const port = await listen(loopbackServer);
+
+	cpSync(join(repository, ".agents"), join(market, ".agents"), { recursive: true });
+	cpSync(join(repository, "plugin"), join(market, "plugin"), { recursive: true });
+	const serversPath = join(market, "plugin", ".mcp.json");
+	const servers = readFileSync(serversPath, "utf8");
+	const local = servers.replace("https://app.loopback.tools/mcp", `http://127.0.0.1:${port}/mcp`);
+
+	if (local === servers) {
+		throw new Error("The plugin's MCP server isn't where this replaces it.");
+	}
+
+	writeFileSync(serversPath, local);
+
+	const requireOk = async (args: ReadonlyArray<string>) => {
+		const { status, output } = await spawnCodex(home, project, args);
+
+		if (status !== 0) {
+			throw new Error(`codex ${args.join(" ")} ended ${status}: ${output}`);
+		}
+	};
+
+	writeFileSync(configPath, "check_for_update_on_startup = false\n");
+	await requireOk(["plugin", "marketplace", "add", market]);
+	await requireOk(["plugin", "add", "loopback@loopback"]);
+	const installed = readFileSync(configPath, "utf8");
+
+	const run = async (steps: ReadonlyArray<Step>, config = ""): Promise<Run> => {
+		calls.length = 0;
+		const requests: Array<string> = [];
+		const modelServer = model(steps, requests);
+		const modelPort = await listen(modelServer);
+
+		writeFileSync(
+			configPath,
+			[
+				'model = "fake-model"',
+				'model_provider = "fake"',
+				'sandbox_mode = "read-only"',
+				installed,
+				"[model_providers.fake]",
+				'name = "fake"',
+				`base_url = "http://127.0.0.1:${modelPort}/v1"`,
+				'wire_api = "responses"',
+				config,
+				"",
+			].join("\n"),
+		);
+
+		// The hooks are this repository's own, and the home is thrown away.
+		const ended = await spawnCodex(home, project, [
+			"exec",
+			"--skip-git-repo-check",
+			"--config",
+			"approval_policy=on-request",
+			"--dangerously-bypass-hook-trust",
+			"Start.",
+		]);
+
+		modelServer.close();
+		modelServer.closeAllConnections();
+
+		return { ...ended, requests, calls: [...calls] };
+	};
+
+	const close = () => {
+		loopbackServer.close();
+		loopbackServer.closeAllConnections();
+		rmSync(root, { recursive: true, force: true });
+	};
+
+	return { run, project, close };
+};

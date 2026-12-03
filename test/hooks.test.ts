@@ -163,7 +163,7 @@ describe("as a session starts", () => {
 	it("tells the agent to reach the person through Loopback's tools, naming the project", () => {
 		const { context } = starting(checkout);
 		expect(context).toContain("Loopback inbox");
-		expect(context).toContain("mcp__loopback__ask_question");
+		expect(context).toContain("mcp__loopback: ask_question");
 		expect(context).toContain("codex mcp login loopback");
 	});
 
