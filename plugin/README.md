@@ -43,6 +43,9 @@ update changes a hook.
 - **Plans stay in Codex.** You accept a plan at the terminal.
 - **The IDE extension and cloud tasks** don't run a plugin's hooks.
 - **The desktop app** hasn't been tested. Approvals are tested in the terminal.
+- **A dropped connection** while an approval waits ends in Codex's own prompt, after Codex says the hook
+  failed. It can come up where Loopback's was, so a key meant for Loopback's could answer it. Loopback's
+  server can't prevent this.
 
 ## Your own deployment
 
