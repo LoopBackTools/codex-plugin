@@ -12,14 +12,14 @@ importers:
         specifier: 0.1.0
         version: 0.1.0(eslint@10.15.0)(oxlint@1.94.0)(tsrs@0.25.0-ts7.1.0-beta)(typescript@7.1.0-beta)
       '@loopbacktools/client':
-        specifier: 0.8.2
-        version: 0.8.2(effect@4.1.4)
+        specifier: 0.8.4
+        version: 0.8.4(effect@4.1.4)
       '@loopbacktools/contract':
-        specifier: 0.8.2
-        version: 0.8.2(effect@4.1.4)
+        specifier: 0.8.4
+        version: 0.8.4(effect@4.1.4)
       '@loopbacktools/server':
-        specifier: 0.8.2
-        version: 0.8.2(effect@4.1.4)
+        specifier: 0.8.4
+        version: 0.8.4(effect@4.1.4)
       '@openai/codex':
         specifier: 0.173.0
         version: 0.173.0
@@ -155,13 +155,13 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
-  '@loopbacktools/client@0.8.2':
-    resolution: {integrity: sha512-xYBJ2jNTXWzkOCa9ylZK0iIHHpvG+rVw56qEngCIaCwiT85VWv7r6IIG5GBpVE1D8ENXnT4Ah850h4a10Cbzdw==}
+  '@loopbacktools/client@0.8.4':
+    resolution: {integrity: sha512-XVG/C9E0Cws1dQW+SjSMrvzAQz5b78EMaiD3kd49u1gNzfozIg4RWhOpQ6UugKDEN+qbPMw2k5KvK9fU5z6BlQ==}
     peerDependencies:
       effect: ^4.1.4
 
-  '@loopbacktools/contract@0.8.2':
-    resolution: {integrity: sha512-y2+MiRu4TAB+juPlZEI9eNcPnL8/4h9Ol4oMWgEn0N0uy9CXJPNyMvXyrnsD1sTNjnBG/mrrYSEKFgwva0dwmQ==}
+  '@loopbacktools/contract@0.8.4':
+    resolution: {integrity: sha512-x/WFwR0Szlse4J10/Wnh1wAX6NzGxrew+wRh+WjaiOlAdmRPthUcnX7/TfstfyBP6nBglqKqCIe+D2xpu+DG5A==}
     peerDependencies:
       '@typespec/compiler': ^1.17.0
       '@typespec/http': ^1.17.0
@@ -178,8 +178,8 @@ packages:
       '@typespec/versioning':
         optional: true
 
-  '@loopbacktools/server@0.8.2':
-    resolution: {integrity: sha512-88xzxm8oZ6KOlz3W4+PCQ0bxfQRt0CTx1zNfAbaKDCOKIVlg+raXxULbhSvJe/ALysfFabfk1z6sLvrRlAgUxg==}
+  '@loopbacktools/server@0.8.4':
+    resolution: {integrity: sha512-7ClQaGW7HOO+r+MqPaV69ypCEAcglr2c6ws5B7tkzMZKj5WN8pwLl4GmgFQVWyV875NLyQXRBCnSa8Ca2ePV+Q==}
     peerDependencies:
       effect: ^4.1.4
 
@@ -1027,8 +1027,8 @@ packages:
     resolution: {integrity: sha512-iZyKG96/JwPz1N55vj2Ie2vXbhu440zfUfJvSwEqEbeLluk7NnapfGqa7LH0mOsnDxTF85Mx8/dyR6HfqcbmbQ==}
     engines: {node: '>=20'}
 
-  hono@4.13.14:
-    resolution: {integrity: sha512-yhRLQ21U6qa9Hsu2N7Qcbh8tE+WKEcoErjIo56LeSGiGXGp9sA7UpE86Ui9uexb61KakiGwuHMn2QdV7w6i6kQ==}
+  hono@4.13.19:
+    resolution: {integrity: sha512-KmXvQAXwcAHV+muzbIwoJ23niEB5nMoDVr9WcRkU8mvjUECm/1+7v4Jgp7P7a+H6MLFrh+vXrGonGrGS+RQfkA==}
     engines: {node: '>=16.9.0'}
 
   hookified@1.15.1:
@@ -1501,9 +1501,9 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
-  '@hono/zod-validator@0.9.1(hono@4.13.14)(zod@4.6.7)':
+  '@hono/zod-validator@0.9.1(hono@4.13.19)(zod@4.6.7)':
     dependencies:
-      hono: 4.13.14
+      hono: 4.13.19
       zod: 4.6.7
 
   '@humanfs/core@0.19.2':
@@ -1541,9 +1541,9 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@loopbacktools/client@0.8.2(effect@4.1.4)':
+  '@loopbacktools/client@0.8.4(effect@4.1.4)':
     dependencies:
-      '@loopbacktools/contract': 0.8.2(effect@4.1.4)
+      '@loopbacktools/contract': 0.8.4(effect@4.1.4)
       effect: 4.1.4
     transitivePeerDependencies:
       - '@typespec/compiler'
@@ -1551,18 +1551,18 @@ snapshots:
       - '@typespec/openapi'
       - '@typespec/versioning'
 
-  '@loopbacktools/contract@0.8.2(effect@4.1.4)':
+  '@loopbacktools/contract@0.8.4(effect@4.1.4)':
     dependencies:
       effect: 4.1.4
 
-  '@loopbacktools/server@0.8.2(effect@4.1.4)':
+  '@loopbacktools/server@0.8.4(effect@4.1.4)':
     dependencies:
       '@effect/sql-sqlite-do': 4.1.4(effect@4.1.4)
-      '@hono/zod-validator': 0.9.1(hono@4.13.14)(zod@4.6.7)
-      '@loopbacktools/contract': 0.8.2(effect@4.1.4)
+      '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
+      '@loopbacktools/contract': 0.8.4(effect@4.1.4)
       '@modelcontextprotocol/server': 2.4.0
       effect: 4.1.4
-      hono: 4.13.14
+      hono: 4.13.19
       jose: 6.2.13
       secure-json-parse: 4.1.1
       semver: 7.8.6
@@ -2150,7 +2150,7 @@ snapshots:
     dependencies:
       hookified: 1.15.1
 
-  hono@4.13.14: {}
+  hono@4.13.19: {}
 
   hookified@1.15.1: {}
 
