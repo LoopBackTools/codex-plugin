@@ -1,12 +1,13 @@
 # How the plugin works
 
-The plugin is Loopback's MCP server and three hooks. This page is for anyone changing the plugin or
+The plugin is Loopback's MCP server and four hooks. This page is for anyone changing the plugin or
 checking what it does. To install and use it, the [plugin README](../plugin/README.md) is enough.
 
 ## The hooks
 
-Each is a script Codex runs with `node`, with nothing installed. A hook reads one event on stdin and
-prints JSON, or nothing to leave things as they are. None of them sends anything anywhere.
+Three are scripts Codex runs with `node`, with nothing installed. Each reads one event on stdin and prints
+JSON, or nothing to leave things as they are. None of the three sends anything anywhere. The fourth, the
+approvals', is a call Codex makes to Loopback itself.
 
 | Event          | Script                  | Does                                                              |
 | -------------- | ----------------------- | ----------------------------------------------------------------- |
@@ -23,6 +24,19 @@ prints JSON, or nothing to leave things as they are. None of them sends anything
 - **Loopback not connected.** Each hook's words tell the agent to ask in its reply when it has no Loopback
   tools.
 
+## Approvals
+
+`PermissionRequest` calls Loopback's `ask_permission` with the tool, its input as JSON, the session and the
+working directory. Loopback puts the approval in the inbox, and a box in the terminal.
+
+- **The input has a space before it** in `hooks.json`. Alone, the placeholder would send an object, and
+  Loopback takes text.
+- **The first answer wins.** Loopback takes the box away once the inbox answers. Deny, Cancel and Esc in the
+  box are each a no.
+- **Nobody answers.** Loopback takes the box away, waits 5 seconds, then answers `{}`, which is no decision,
+  and Codex asks. The wait matters: 2 is Deny in the box, and "Yes, and don't ask again" in Codex's prompt.
+- **A newer server is needed:** one that takes `client` on `ask_permission`.
+
 ## The MCP server
 
 `.mcp.json` names the server `loopback`, gives its calls an hour, and lists each tool the agent may call
@@ -34,5 +48,6 @@ fails while they differ. The tools that are another plugin's hooks' own are neve
 - `test/hooks.test.ts` runs each hook as Codex does, in real repositories.
 - `test/package.test.ts` checks the marketplace, the manifest, the server and the hooks' config.
 - `test/codex` runs a real Codex, at the version package.json names, with the plugin installed into a home
-  of its own. Its model and its Loopback are servers on the same machine, so no account is used.
+  of its own. The approvals' tests drive its app server, which doesn't take a box away as its terminal does,
+  so the keys in the terminal are checked by hand before a release. Its model and its Loopback are servers on the same machine, so no account is used.
 - `test/release.test.ts` holds the server the tests use to its published release.

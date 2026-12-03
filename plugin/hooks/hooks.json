@@ -15,6 +15,27 @@
 				]
 			}
 		],
+		"PermissionRequest": [
+			{
+				"hooks": [
+					{
+						"type": "mcp_tool",
+						"server": "loopback",
+						"tool": "ask_permission",
+						"timeout": 3600,
+						"statusMessage": "Waiting for your answer in Loopback",
+						"input": {
+							"v": 1,
+							"client": "codex",
+							"tool": "${tool_name}",
+							"input": " ${tool_input}",
+							"session": "${session_id}",
+							"cwd": "${cwd}"
+						}
+					}
+				]
+			}
+		],
 		"Stop": [
 			{
 				"hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/hooks/turn-end.mjs\"" }]

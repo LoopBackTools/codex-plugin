@@ -65,6 +65,9 @@ const handlers = Object.values(hooks)
 const scriptOf = (command: string | undefined) =>
 	/^node "\$\{PLUGIN_ROOT\}\/hooks\/([a-z-]+\.mjs)"$/.exec(command ?? "")?.[1];
 
+/** The hooks that run a script: all but the one that asks for an approval, which calls Loopback itself. */
+const commands = handlers.filter(({ type }) => type !== "mcp_tool");
+
 describe("the marketplace", () => {
 	it("offers the one plugin, from the folder that holds it", () => {
 		expect(marketplace.name).toBe("loopback");
@@ -121,15 +124,15 @@ describe("Loopback's MCP server", () => {
 
 describe("the hooks", () => {
 	it("run on these events alone", () => {
-		expect(Object.keys(hooks)).toEqual(["SessionStart", "PreToolUse", "Stop"]);
+		expect(Object.keys(hooks)).toEqual(["SessionStart", "PreToolUse", "PermissionRequest", "Stop"]);
 		expect(hooks["PreToolUse"]?.map(({ matcher }) => matcher)).toEqual(["^request_user_input$"]);
 	});
 
 	// A placeholder the event doesn't carry fails the hook, so commands name only the plugin's folder.
-	it("each run a script the plugin has, with node", () => {
-		expect(handlers).not.toEqual([]);
+	it("each run a script the plugin has, with node, but for the approvals'", () => {
+		expect(commands).not.toEqual([]);
 
-		for (const { type, command } of handlers) {
+		for (const { type, command } of commands) {
 			expect(type).toBe("command");
 			const script = scriptOf(command);
 			expect(script, command).toBeDefined();
@@ -137,8 +140,34 @@ describe("the hooks", () => {
 		}
 	});
 
+	// A space before `tool_input`: alone, Codex would send the object, and Loopback takes it as JSON text.
+	it("asks Loopback for every approval, giving the person as long as a call has", () => {
+		expect(hooks["PermissionRequest"]).toEqual([
+			{
+				hooks: [
+					{
+						type: "mcp_tool",
+						server: "loopback",
+						tool: "ask_permission",
+						timeout: mcpServers.loopback.tool_timeout_sec,
+						statusMessage: "Waiting for your answer in Loopback",
+						input: {
+							v: 1,
+							client: "codex",
+							tool: "${tool_name}",
+							input: " ${tool_input}",
+							session: "${session_id}",
+							cwd: "${cwd}",
+						},
+					},
+				],
+			},
+		]);
+		expect(HOOK_OPERATIONS).toContain("ask_permission");
+	});
+
 	it("are all that the folder holds, with what they import", () => {
-		const run = new Set(handlers.map(({ command }) => scriptOf(command)));
+		const run = new Set(commands.map(({ command }) => scriptOf(command)));
 		const held = readdirSync(join(pluginFolder, "hooks")).filter((name) => name.endsWith(".mjs"));
 		const sources = held.map((name) => text("plugin", "hooks", name)).join("\n");
 		const unused = held.filter((name) => !run.has(name) && !sources.includes(`"./${name}"`));

@@ -47,13 +47,13 @@ describe("in a real Codex", { timeout: 60_000 }, () => {
 		expect(calls).toEqual([{ tool: "ask_question", input: asking }]);
 	});
 
-	it("one it doesn't list doesn't, as nobody is there to allow it", async () => {
+	it("one it doesn't list is asked about in Loopback, and doesn't run undecided", async () => {
 		const { calls, requests } = await rig.run([
 			{ call: UNLISTED, namespace: "mcp__loopback", input: {} },
 		]);
 
 		expect(requests).toHaveLength(2);
-		expect(calls).toEqual([]);
+		expect(calls.map(({ tool }) => tool)).toEqual(["ask_permission"]);
 	});
 
 	it("Codex's own question is turned to Loopback", async () => {

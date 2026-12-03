@@ -26,7 +26,7 @@ import { agentTools } from "../../scripts/agent-tools.ts";
 
 const repository = join(import.meta.dirname, "..", "..");
 
-const codex = join(repository, "node_modules", ".bin", "codex");
+export const codex = join(repository, "node_modules", ".bin", "codex");
 
 /** A JSON value, as Codex sends one. */
 export type Json = string | number | boolean | null | ReadonlyArray<Json> | JsonObject;
@@ -57,7 +57,7 @@ export interface Run {
 	readonly calls: ReadonlyArray<LoopbackCall>;
 }
 
-const listen = async (server: Server) => {
+export const listen = async (server: Server) => {
 	server.listen(0, "127.0.0.1");
 	await once(server, "listening");
 
@@ -66,13 +66,13 @@ const listen = async (server: Server) => {
 	return (server.address() as AddressInfo).port;
 };
 
-const json = (response: ServerResponse, body: JsonObject) => {
+export const json = (response: ServerResponse, body: JsonObject) => {
 	response.writeHead(200, { "content-type": "application/json" });
 	response.end(JSON.stringify(body));
 };
 
 /** A model that answers each request with the next of its steps, and then with a last word. */
-const model = (steps: ReadonlyArray<Step>, requests: Array<string>) => {
+export const model = (steps: ReadonlyArray<Step>, requests: Array<string>) => {
 	let taken = 0;
 
 	const answer = async (request: IncomingMessage, response: ServerResponse) => {
@@ -223,8 +223,20 @@ const spawnCodex = async (home: string, cwd: string, args: ReadonlyArray<string>
 	return { status, output: `${out}${error}` };
 };
 
-/** Installs the plugin into a new Codex, from a copy of its marketplace. */
-export const makeRig = async (): Promise<Rig> => {
+/** A Codex's home with the plugin in it, and the project it works in. */
+export interface Installed {
+	readonly root: string;
+	readonly home: string;
+	readonly project: string;
+	readonly configPath: string;
+	/** What installing wrote to config.toml. */
+	readonly config: string;
+	/** The environment Codex runs in: nothing of the test's own but its PATH. */
+	readonly env: NodeJS.ProcessEnv;
+}
+
+/** Installs the plugin, its Loopback at `port`, into a new Codex, from a copy of its marketplace. */
+export const install = async (port: number): Promise<Installed> => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "loopback-codex-")));
 	const home = join(root, "home");
 	const market = join(root, "market");
@@ -232,10 +244,6 @@ export const makeRig = async (): Promise<Rig> => {
 	const configPath = join(home, ".codex", "config.toml");
 	mkdirSync(join(home, ".codex"), { recursive: true });
 	mkdirSync(project);
-
-	const calls: Array<LoopbackCall> = [];
-	const loopbackServer = loopback(calls);
-	const port = await listen(loopbackServer);
 
 	cpSync(join(repository, ".agents"), join(market, ".agents"), { recursive: true });
 	cpSync(join(repository, "plugin"), join(market, "plugin"), { recursive: true });
@@ -260,7 +268,45 @@ export const makeRig = async (): Promise<Rig> => {
 	writeFileSync(configPath, "check_for_update_on_startup = false\n");
 	await requireOk(["plugin", "marketplace", "add", market]);
 	await requireOk(["plugin", "add", "loopback@loopback"]);
-	const installed = readFileSync(configPath, "utf8");
+
+	return {
+		root,
+		home,
+		project,
+		configPath,
+		config: readFileSync(configPath, "utf8"),
+		env: {
+			PATH: process.env["PATH"],
+			HOME: home,
+			CODEX_HOME: join(home, ".codex"),
+			TMPDIR: home,
+		},
+	};
+};
+
+/** The config that has Codex ask the model at `port`. */
+export const modelConfig = (port: number) => ({
+	top: ['model = "fake-model"', 'model_provider = "fake"'],
+	tables: [
+		"[model_providers.fake]",
+		'name = "fake"',
+		`base_url = "http://127.0.0.1:${port}/v1"`,
+		'wire_api = "responses"',
+	],
+});
+
+/** Installs the plugin into a new Codex, with a Loopback that answers each call at once. */
+export const makeRig = async (): Promise<Rig> => {
+	const calls: Array<LoopbackCall> = [];
+	const loopbackServer = loopback(calls);
+
+	const {
+		root,
+		home,
+		project,
+		configPath,
+		config: installed,
+	} = await install(await listen(loopbackServer));
 
 	const run = async (steps: ReadonlyArray<Step>, config = ""): Promise<Run> => {
 		calls.length = 0;
@@ -268,20 +314,13 @@ export const makeRig = async (): Promise<Rig> => {
 		const modelServer = model(steps, requests);
 		const modelPort = await listen(modelServer);
 
+		const asking = modelConfig(modelPort);
+
 		writeFileSync(
 			configPath,
-			[
-				'model = "fake-model"',
-				'model_provider = "fake"',
-				'sandbox_mode = "read-only"',
-				installed,
-				"[model_providers.fake]",
-				'name = "fake"',
-				`base_url = "http://127.0.0.1:${modelPort}/v1"`,
-				'wire_api = "responses"',
-				config,
-				"",
-			].join("\n"),
+			[...asking.top, 'sandbox_mode = "read-only"', installed, ...asking.tables, config, ""].join(
+				"\n",
+			),
 		);
 
 		// The hooks are this repository's own, and the home is thrown away.

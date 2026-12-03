@@ -5,4 +5,5 @@
 - Codex asks you in your Loopback inbox, through Loopback's MCP server.
 - Each session starts with the agent told so, and the project to name.
 - Codex's own question tool is turned to Loopback.
+- An approval can be answered in the inbox or at the terminal.
 - A turn that ends by asking you something is sent back once, to ask it through Loopback.

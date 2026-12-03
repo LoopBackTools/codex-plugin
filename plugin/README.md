@@ -25,6 +25,9 @@ update changes a hook.
 - **A question left in the conversation.** If a turn ends by asking you something in its reply, the
   plugin sends the turn back once, so the agent asks it in Loopback. A turn that ends with a proposed
   plan is left alone.
+- **Approvals.** When Codex asks to run something, you can answer in your Loopback inbox or at the
+  terminal, whichever is first. If nobody answers for nearly an hour, Loopback steps aside and Codex asks
+  you itself, as it would without Loopback. Cancel or Esc at the terminal means no.
 - **Reviews, things to do and news.** The agent can send you work to review, ask you to do something, or
   tell you how it's going.
 - **Loopback's own tools run without asking you.** They write only to Loopback: to your inbox, and to
@@ -33,9 +36,9 @@ update changes a hook.
 
 ## What it doesn't do
 
-- **Codex's approvals and plans stay in Codex.** You allow a command, or accept a plan, at the terminal.
+- **Plans stay in Codex.** You accept a plan at the terminal.
 - **The IDE extension and cloud tasks** don't run a plugin's hooks.
-- **The desktop app** hasn't been tested.
+- **The desktop app** hasn't been tested. Approvals are tested in the terminal.
 
 ## Your own deployment
 
