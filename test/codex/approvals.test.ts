@@ -103,38 +103,20 @@ describe("an approval in a real Codex", { timeout: 60_000 }, () => {
 		},
 	);
 
-	it.each([
-		["accept", true],
-		["decline", false],
-	] as const)(
-		"is Codex's own to ask once Loopback gives up, and a %s there decides it",
-		async (decision, runs) => {
-			const { codex, held } = await asked();
-			held.giveUp();
-			await saw("codex asked");
-
-			// Neither allowed nor denied, and no failure: Codex asks as it would without Loopback. Its app server
-			// says the box is gone only as the turn ends, where its terminal takes it away at once (checked by hand).
-			expect(codex.seen).toContain("hook completed");
-			expect(codex.ran()).toBe(false);
-
-			// The person's answer in the inbox comes too late to decide it.
-			expect(held.inbox("allow")).toBe(false);
-			expect(codex.ran()).toBe(false);
-
-			codex.answerCodex(decision);
-			await saw("turn ended");
-			expect(codex.ran()).toBe(runs);
-		},
-	);
-
-	it("is the inbox's to decide until Loopback's gap is over, with the box already withdrawn", async () => {
+	// Codex shows a box until its call is answered, whatever the server says before, so nothing comes
+	// behind it: a key meant for the box would land there.
+	it("doesn't run once the time is up, and Codex asks nothing more", async () => {
 		const { codex, held } = await asked();
-		held.giveUp();
-		expect(held.inbox("allow")).toBe(true);
+		held.timeUp();
 		await saw("turn ended");
 
-		expect(codex.ran()).toBe(true);
+		expect(codex.ran()).toBe(false);
+		await saw("box gone");
 		expect(codex.seen).not.toContain("codex asked");
+		expect(codex.requests[1]).toContain("Nobody answered in Loopback in time");
+
+		// Answers that come too late decide nothing.
+		expect(held.inbox("allow")).toBe(false);
+		expect(codex.ran()).toBe(false);
 	});
 });

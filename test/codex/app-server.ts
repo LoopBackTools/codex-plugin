@@ -48,16 +48,13 @@ export interface Held {
 	readonly terminal: () => string | undefined;
 	/** The person answers in the inbox. Whether it decided the call. */
 	readonly inbox: (behavior: "allow" | "deny") => boolean;
-	/** The hold runs out: the box is withdrawn, and the call is undecided once the gap after it is over. */
-	readonly giveUp: () => void;
+	/** The time is up: the box is withdrawn, and the call denied. */
+	readonly timeUp: () => void;
 }
 
-/**
- * How long Loopback holds a call it gives up on once its box is withdrawn. Codex's own prompt takes the
- * box's place at once, and a key pressed for the box means another thing there: 2 is Deny in the box, and
- * "Yes, and don't ask again" in the prompt.
- */
-const GAP_MS = 1000;
+/** What a call nobody answered in time is denied with. */
+const NOBODY =
+	"Nobody answered in Loopback in time, so this wasn't run. Make the same call again if it's still needed.";
 
 const MESSAGE = "Codex asks to run a command. You can also answer in your Loopback inbox.";
 
@@ -203,17 +200,9 @@ const holding = (seen: (what: Seen) => void, held: Array<Held>) => {
 
 				return true;
 			},
-			giveUp: () => {
+			timeUp: () => {
 				withdraw();
-
-				setTimeout(() => {
-					if (open) {
-						end({
-							content: [{ type: "text", text: "{}" }],
-							structuredContent: { outcome: "undecided" },
-						});
-					}
-				}, GAP_MS);
+				decide({ behavior: "deny", message: NOBODY });
 			},
 		});
 	};

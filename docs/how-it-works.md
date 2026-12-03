@@ -36,10 +36,11 @@ working directory. Loopback puts the approval in the inbox, and a box in the ter
   Loopback takes text.
 - **The first answer wins.** Loopback takes the box away once the inbox answers. Deny, Cancel and Esc in the
   box are each a no.
-- **Nobody answers.** Loopback takes the box away, waits 5 seconds, then answers `{}`, which is no decision,
-  and Codex asks. The wait matters: 2 is Deny in the box, and "Yes, and don't ask again" in Codex's prompt.
-- **Loopback's server 0.8.5 or later** takes these calls. An older one gives no decision, so Codex asks as
-  it would without Loopback, and says a hook failed as each turn ends.
+- **Nobody answers.** Loopback denies the call, and the agent is told nobody answered in time. Codex isn't
+  left to ask: its terminal shows the box until the call is answered, so its own prompt would come up in the
+  box's place, where 2 is "Yes, and don't ask again" and not Deny.
+- **Loopback's server 0.8.6 or later** takes these calls this way. One before 0.8.5 gives no decision, so
+  Codex asks as it would without Loopback, and says a hook failed as each turn ends.
 
 ## A turn's end
 
@@ -59,6 +60,6 @@ fails while they differ. The tools that are another plugin's hooks' own are neve
 - `test/hooks.test.ts` runs each hook as Codex does, in real repositories.
 - `test/package.test.ts` checks the marketplace, the manifest, the server and the hooks' config.
 - `test/codex` runs a real Codex, at the version package.json names, with the plugin installed into a home
-  of its own. The approvals' tests drive its app server, which doesn't take a box away as its terminal does,
-  so the keys in the terminal are checked by hand before a release. Its model and its Loopback are servers on the same machine, so no account is used.
+  of its own. The approvals' tests drive its app server, so the keys in the terminal are checked by hand
+  before a release. Its model and its Loopback are servers on the same machine, so no account is used.
 - `test/release.test.ts` holds the server the tests use to its published release.
