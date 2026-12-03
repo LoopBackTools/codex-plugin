@@ -27,7 +27,8 @@ update changes a hook.
   plan is left alone.
 - **Approvals.** When Codex asks to run something, you can answer in your Loopback inbox or at the
   terminal, whichever is first. If nobody answers for nearly an hour, Loopback steps aside and Codex asks
-  you itself, as it would without Loopback. Cancel or Esc at the terminal means no.
+  you itself, as it would without Loopback. Cancel or Esc at the terminal means no. On hosted Loopback, you
+  can turn this off in a workspace's settings, under General.
 - **Reviews, things to do and news.** The agent can send you work to review, ask you to do something, or
   tell you how it's going.
 - **Loopback's own tools run without asking you.** They write only to Loopback: to your inbox, and to
@@ -55,7 +56,8 @@ tool_timeout_sec = 3600
 default_tools_approval_mode = "approve"
 ```
 
-The last line lets every tool of that server run without asking you. Leave it out to be asked.
+The last line lets every tool of that server run without asking you. Leave it out to be asked. Approvals
+need a deployment on Loopback 0.8.5 or later.
 
 If a server named `loopback` is left from before you installed the plugin, the plugin tells you as a
 session starts, and how to remove it.

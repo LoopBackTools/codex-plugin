@@ -38,7 +38,8 @@ working directory. Loopback puts the approval in the inbox, and a box in the ter
   box are each a no.
 - **Nobody answers.** Loopback takes the box away, waits 5 seconds, then answers `{}`, which is no decision,
   and Codex asks. The wait matters: 2 is Deny in the box, and "Yes, and don't ask again" in Codex's prompt.
-- **A newer server is needed:** one that takes `client` on `ask_permission`.
+- **Loopback's server 0.8.5 or later** takes these calls. An older one gives no decision, so Codex asks as
+  it would without Loopback, and says a hook failed as each turn ends.
 
 ## A turn's end
 
