@@ -65,7 +65,7 @@ const handlers = Object.values(hooks)
 const scriptOf = (command: string | undefined) =>
 	/^node "\$\{PLUGIN_ROOT\}\/hooks\/([a-z-]+\.mjs)"$/.exec(command ?? "")?.[1];
 
-/** The hooks that run a script: all but the one that asks for an approval, which calls Loopback itself. */
+/** The hooks that run a script: all but those that call Loopback themselves. */
 const commands = handlers.filter(({ type }) => type !== "mcp_tool");
 
 describe("the marketplace", () => {
@@ -129,7 +129,7 @@ describe("the hooks", () => {
 	});
 
 	// A placeholder the event doesn't carry fails the hook, so commands name only the plugin's folder.
-	it("each run a script the plugin has, with node, but for the approvals'", () => {
+	it("each run a script the plugin has, with node, but for those that call Loopback", () => {
 		expect(commands).not.toEqual([]);
 
 		for (const { type, command } of commands) {
@@ -164,6 +164,22 @@ describe("the hooks", () => {
 			},
 		]);
 		expect(HOOK_OPERATIONS).toContain("ask_permission");
+	});
+
+	// Every placeholder is one every turn's end carries: one that isn't there fails the hook.
+	it("tells Loopback of every turn's end, for the prompts the turn left open, and waits little for it", () => {
+		expect(
+			hooks["Stop"]?.flatMap((entry) => entry.hooks).filter(({ type }) => type === "mcp_tool"),
+		).toEqual([
+			{
+				type: "mcp_tool",
+				server: "loopback",
+				tool: "terminal_answered",
+				timeout: 10,
+				input: { v: 1, client: "codex", event: "turn", session: "${session_id}" },
+			},
+		]);
+		expect(HOOK_OPERATIONS).toContain("terminal_answered");
 	});
 
 	it("are all that the folder holds, with what they import", () => {

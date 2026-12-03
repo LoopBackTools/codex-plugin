@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { text as bodyOf } from "node:stream/consumers";
 import { writeFileSync } from "node:fs";
-import { codex, install, json, listen, model, modelConfig, removeHome } from "./rig.ts";
+import { codex, install, json, listen, model, modelConfig, removeHome, TURN_ENDED } from "./rig.ts";
 import type { JsonObject, Step } from "./rig.ts";
 
 /**
@@ -114,6 +114,8 @@ const holding = (seen: (what: Seen) => void, held: Array<Held>) => {
 					},
 				],
 			});
+		} else if (method === "tools/call" && params?.name === TURN_ENDED) {
+			reply({ content: [{ type: "text", text: "" }] });
 		} else if (method === "tools/call") {
 			hold(id, params?.arguments ?? {}, request, response);
 		} else {

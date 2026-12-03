@@ -43,6 +43,9 @@ export type Step =
 /** A tool of Loopback's that the plugin doesn't list as one to run without asking. */
 export const UNLISTED = "unlisted";
 
+/** The tool a turn's end is told with, which answers nothing. */
+export const TURN_ENDED = "terminal_answered";
+
 /** A call Loopback was given, and who gave it. */
 export interface LoopbackCall {
 	readonly tool: string;
@@ -55,7 +58,10 @@ export interface Run {
 	readonly output: string;
 	/** Every request the model was sent, as Codex wrote it, in order. */
 	readonly requests: ReadonlyArray<string>;
+	/** The agent's calls of Loopback's tools, and its approvals. */
 	readonly calls: ReadonlyArray<LoopbackCall>;
+	/** What Loopback was told of each turn's end. */
+	readonly ends: ReadonlyArray<JsonObject>;
 }
 
 export const listen = async (server: Server) => {
@@ -139,7 +145,7 @@ interface Message {
 }
 
 /** Loopback's MCP server, with the agent's tools, which answers each call at once. */
-const loopback = (calls: Array<LoopbackCall>) => {
+const loopback = (calls: Array<LoopbackCall>, ends: Array<JsonObject>) => {
 	const answer = async (request: IncomingMessage, response: ServerResponse) => {
 		const body = await bodyOf(request);
 
@@ -172,12 +178,15 @@ const loopback = (calls: Array<LoopbackCall>) => {
 		} else if (method === "tools/list") {
 			result({
 				// One tool .mcp.json doesn't list, which Codex must ask about.
-				tools: [...agentTools(), UNLISTED].map((name) => ({
+				tools: [...agentTools(), TURN_ENDED, UNLISTED].map((name) => ({
 					name,
 					description: `Loopback's ${name}.`,
 					inputSchema: { type: "object", additionalProperties: true },
 				})),
 			});
+		} else if (method === "tools/call" && params?.name === TURN_ENDED) {
+			ends.push(params.arguments ?? {});
+			result({ content: [{ type: "text", text: "" }] });
 		} else if (method === "tools/call") {
 			calls.push({ tool: params?.name ?? "", input: params?.arguments ?? {} });
 			result({ content: [{ type: "text", text: "They answered: yes." }] });
@@ -369,7 +378,8 @@ export const modelConfig = (port: number) => ({
 /** Installs the plugin into a new Codex, with a Loopback that answers each call at once. */
 export const makeRig = async (): Promise<Rig> => {
 	const calls: Array<LoopbackCall> = [];
-	const loopbackServer = loopback(calls);
+	const ends: Array<JsonObject> = [];
+	const loopbackServer = loopback(calls, ends);
 
 	const {
 		root,
@@ -381,6 +391,7 @@ export const makeRig = async (): Promise<Rig> => {
 
 	const run = async (steps: ReadonlyArray<Step>, config = ""): Promise<Run> => {
 		calls.length = 0;
+		ends.length = 0;
 		const requests: Array<string> = [];
 		const modelServer = model(steps, requests);
 		const modelPort = await listen(modelServer);
@@ -407,7 +418,7 @@ export const makeRig = async (): Promise<Rig> => {
 		modelServer.close();
 		modelServer.closeAllConnections();
 
-		return { ...ended, requests, calls: [...calls] };
+		return { ...ended, requests, calls: [...calls], ends: [...ends] };
 	};
 
 	const close = async () => {

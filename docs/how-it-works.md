@@ -1,13 +1,13 @@
 # How the plugin works
 
-The plugin is Loopback's MCP server and four hooks. This page is for anyone changing the plugin or
+The plugin is Loopback's MCP server and five hooks. This page is for anyone changing the plugin or
 checking what it does. To install and use it, the [plugin README](../plugin/README.md) is enough.
 
 ## The hooks
 
 Three are scripts Codex runs with `node`, with nothing installed. Each reads one event on stdin and prints
-JSON, or nothing to leave things as they are. None of the three sends anything anywhere. The fourth, the
-approvals', is a call Codex makes to Loopback itself.
+JSON, or nothing to leave things as they are. None of the three sends anything anywhere. The other
+two, an approval's and a turn's end, are calls Codex makes to Loopback itself.
 
 | Event          | Script                  | Does                                                              |
 | -------------- | ----------------------- | ----------------------------------------------------------------- |
@@ -39,6 +39,12 @@ working directory. Loopback puts the approval in the inbox, and a box in the ter
 - **Nobody answers.** Loopback takes the box away, waits 5 seconds, then answers `{}`, which is no decision,
   and Codex asks. The wait matters: 2 is Deny in the box, and "Yes, and don't ask again" in Codex's prompt.
 - **A newer server is needed:** one that takes `client` on `ask_permission`.
+
+## A turn's end
+
+`Stop` also calls Loopback's `terminal_answered` with the session, which closes the prompts that session left
+open. The call has 10 seconds. A turn that is sent back is told of each time it ends. When Loopback isn't
+connected, Codex reports that the hook failed, and the turn ends as it would.
 
 ## The MCP server
 
