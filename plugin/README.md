@@ -1,0 +1,70 @@
+# Loopback for Codex
+
+[Loopback](https://loopback.tools) is an inbox for what coding agents need from you. With this plugin,
+Codex asks you there, so you can answer from anywhere instead of at the terminal.
+
+## Install
+
+```sh
+codex plugin marketplace add LoopBackTools/codex-plugin
+codex plugin add loopback@loopback
+codex mcp login loopback
+```
+
+The last line signs you in to Loopback, in your browser. On a machine with no browser, add
+`--no-browser`: Codex prints the address to open.
+
+Then start Codex. It says "Hooks need review": choose **Trust all and continue**, or review them first.
+Until you trust them, the plugin's tools work and its hooks don't run. Codex asks again whenever an
+update changes a hook.
+
+## What it does
+
+- **Questions.** Each session starts with the agent told that you answer from your Loopback inbox, and
+  which project to ask under. Codex's own question tool is turned to Loopback.
+- **A question left in the conversation.** If a turn ends by asking you something in its reply, the
+  plugin sends the turn back once, so the agent asks it in Loopback. A turn that ends with a proposed
+  plan is left alone.
+- **Reviews, things to do and news.** The agent can send you work to review, ask you to do something, or
+  tell you how it's going.
+- **Loopback's own tools run without asking you.** They write only to Loopback: to your inbox, and to
+  anyone you've shared that ask with. The plugin lists each one by name.
+- **An hour to reply.** Codex gives up on a tool after five minutes. The plugin gives Loopback's an hour.
+
+## What it doesn't do
+
+- **Codex's approvals and plans stay in Codex.** You allow a command, or accept a plan, at the terminal.
+- **The IDE extension and cloud tasks** don't run a plugin's hooks.
+- **The desktop app** hasn't been tested.
+
+## Your own deployment
+
+Codex has no setting for a plugin's address. To use a Loopback you host, add a server named `loopback` to
+your `~/.codex/config.toml`. Codex uses yours in place of the plugin's, so give it the plugin's settings:
+
+```toml
+[mcp_servers.loopback]
+url = "https://loopback.example.com/mcp"
+tool_timeout_sec = 3600
+default_tools_approval_mode = "approve"
+```
+
+The last line lets every tool of that server run without asking you. Leave it out to be asked.
+
+If a server named `loopback` is left from before you installed the plugin, the plugin tells you as a
+session starts, and how to remove it.
+
+## Remove it
+
+```sh
+codex mcp logout loopback
+codex plugin remove loopback@loopback
+```
+
+## Requirements
+
+- Codex. It is tested with the Codex CLI 0.173.0, on macOS.
+- `node` on your `PATH`, for the hooks. `git` too, to name a project by its repository.
+- A Loopback account.
+
+MIT licensed.

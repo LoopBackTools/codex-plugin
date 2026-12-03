@@ -1,0 +1,38 @@
+# How the plugin works
+
+The plugin is Loopback's MCP server and three hooks. This page is for anyone changing the plugin or
+checking what it does. To install and use it, the [plugin README](../plugin/README.md) is enough.
+
+## The hooks
+
+Each is a script Codex runs with `node`, with nothing installed. A hook reads one event on stdin and
+prints JSON, or nothing to leave things as they are. None of them sends anything anywhere.
+
+| Event          | Script                  | Does                                                              |
+| -------------- | ----------------------- | ----------------------------------------------------------------- |
+| `SessionStart` | `session-start.mjs`     | Tells the agent you answer from Loopback, and the project's name  |
+| `PreToolUse`   | `redirect-question.mjs` | Denies `request_user_input`, pointing the agent at `ask_question` |
+| `Stop`         | `turn-end.mjs`          | Sends back a turn that ends by asking you something               |
+
+- **The project** is the folder the repository is checked out in, the main checkout's from a worktree, or
+  the working directory outside a repository.
+- **A turn is sent back once.** Codex says whether a turn was already sent back (`stop_hook_active`), and
+  the hook acts only when it says no.
+- **What counts as asking** is read from the last paragraph of the agent's last message, on your machine
+  (`asking.mjs`). Code and quoted text don't count.
+- **Loopback not connected.** Each hook's words tell the agent to ask in its reply when it has no Loopback
+  tools.
+
+## The MCP server
+
+`.mcp.json` names the server `loopback`, gives its calls an hour, and lists each tool the agent may call
+as one to run without asking. `pnpm tools:sync` writes that list from `@loopbacktools/server`, and a test
+fails while they differ. The tools that are another plugin's hooks' own are never on it.
+
+## The tests
+
+- `test/hooks.test.ts` runs each hook as Codex does, in real repositories.
+- `test/package.test.ts` checks the marketplace, the manifest, the server and the hooks' config.
+- `test/codex` runs a real Codex, at the version package.json names, with the plugin installed into a home
+  of its own. Its model and its Loopback are servers on the same machine, so no account is used.
+- `test/release.test.ts` holds the server the tests use to its published release.
