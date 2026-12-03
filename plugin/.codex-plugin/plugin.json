@@ -1,0 +1,22 @@
+{
+	"name": "loopback",
+	"version": "0.1.0",
+	"description": "Puts what Codex needs from you in your Loopback inbox.",
+	"author": { "name": "Loopback", "url": "https://loopback.tools" },
+	"homepage": "https://loopback.tools",
+	"repository": "https://github.com/LoopBackTools/codex-plugin",
+	"license": "MIT",
+	"keywords": ["human-in-the-loop", "mcp", "questions", "review"],
+	"hooks": "./hooks/hooks.json",
+	"mcpServers": "./.mcp.json",
+	"interface": {
+		"displayName": "Loopback",
+		"shortDescription": "Answer Codex from your Loopback inbox",
+		"longDescription": "Codex asks you in your Loopback inbox: its questions, work for you to review, things only you can do, and news while you're away. A turn that ends by asking you something is sent back once, so the question reaches you.",
+		"developerName": "Loopback",
+		"category": "Productivity",
+		"capabilities": ["Interactive"],
+		"websiteURL": "https://loopback.tools",
+		"privacyPolicyURL": "https://app.loopback.tools/privacy"
+	}
+}

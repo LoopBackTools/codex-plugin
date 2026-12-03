@@ -1,0 +1,44 @@
+{
+	"mcpServers": {
+		"loopback": {
+			"type": "http",
+			"url": "https://app.loopback.tools/mcp",
+			"tool_timeout_sec": 3600,
+			"tools": {
+				"ask_question": {
+					"approval_mode": "approve"
+				},
+				"request_review": {
+					"approval_mode": "approve"
+				},
+				"request_action": {
+					"approval_mode": "approve"
+				},
+				"send_update": {
+					"approval_mode": "approve"
+				},
+				"update_ask": {
+					"approval_mode": "approve"
+				},
+				"close_ask": {
+					"approval_mode": "approve"
+				},
+				"search_asks": {
+					"approval_mode": "approve"
+				},
+				"read_ask": {
+					"approval_mode": "approve"
+				},
+				"open_inbox": {
+					"approval_mode": "approve"
+				},
+				"submit_feedback": {
+					"approval_mode": "approve"
+				},
+				"create_upload": {
+					"approval_mode": "approve"
+				}
+			}
+		}
+	}
+}
