@@ -21,6 +21,9 @@ approvals', is a call Codex makes to Loopback itself.
   the hook acts only when it says no.
 - **What counts as asking** is read from the last paragraph of the agent's last message, on your machine
   (`asking.mjs`). Code and quoted text don't count.
+- **A plan is left alone,** for Codex to put to you. In plan mode Codex takes the plan out of the message it
+  gives a hook, so a turn is sent back only if Codex's session file has that same message, whole
+  (`session-file.mjs`). With no such file, or one of another form, the turn is left alone.
 - **Loopback not connected.** Each hook's words tell the agent to ask in its reply when it has no Loopback
   tools.
 

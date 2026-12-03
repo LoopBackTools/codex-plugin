@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
  * @property {string} [cwd]
  * @property {boolean} [stop_hook_active]
  * @property {string | null} [last_assistant_message]
+ * @property {string | null} [transcript_path]
  */
 
 /**

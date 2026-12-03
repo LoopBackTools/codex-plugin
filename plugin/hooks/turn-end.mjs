@@ -4,8 +4,19 @@
  */
 import { asks } from "./asking.mjs";
 import { readEvent } from "./event.mjs";
+import { lastMessage } from "./session-file.mjs";
 
-const { stop_hook_active: sentBack, last_assistant_message: message } = readEvent();
+const {
+	stop_hook_active: sentBack,
+	last_assistant_message: message,
+	transcript_path: path,
+} = readEvent();
+
+/**
+ * Whether the message is all the agent said. In plan mode Codex takes the plan out of it, and only its
+ * session file has the plan. A file that says otherwise, or can't be read, may hold a plan.
+ */
+const isWhole = () => lastMessage(path) === message;
 
 /**
  * @param {string} text
@@ -14,7 +25,7 @@ const { stop_hook_active: sentBack, last_assistant_message: message } = readEven
 const plans = (text) => /^\s*<proposed_plan>/m.test(text);
 
 // Only a turn Codex says wasn't sent back is, so it can't go round.
-if (sentBack === false && message && !plans(message) && asks(message)) {
+if (sentBack === false && message && !plans(message) && asks(message) && isWhole()) {
 	process.stdout.write(
 		JSON.stringify({
 			decision: "block",

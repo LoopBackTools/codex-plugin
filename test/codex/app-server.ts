@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { appendFileSync, existsSync } from "node:fs";
 import { createServer } from "node:http";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { text as bodyOf } from "node:stream/consumers";
 import { writeFileSync } from "node:fs";
 import { codex, install, json, listen, model, modelConfig, removeHome } from "./rig.ts";
-import type { JsonObject } from "./rig.ts";
+import type { JsonObject, Step } from "./rig.ts";
 
 /**
  * A real Codex driven by its app server, which shows a test each box a person at the terminal would be
@@ -329,7 +329,8 @@ const appServer = (
 
 const HELLO = {
 	clientInfo: { name: "codex-plugin-tests", title: "Tests", version: "0" },
-	capabilities: null,
+	// Its plan mode is one of the app server's experimental fields.
+	capabilities: { experimentalApi: true },
 };
 
 /** Trusts the plugin's hooks, as the person's "Trust all and continue" does. */
@@ -350,53 +351,34 @@ const trust = async (env: NodeJS.ProcessEnv, cwd: string, configPath: string) =>
 	}
 };
 
-/** Starts a Codex whose agent runs a command it must ask about. */
-export const startApproval = async (): Promise<Approval> => {
-	const seen: Array<Seen> = [];
-	const held: Array<Held> = [];
-	const requests: Array<string> = [];
-	const see = (what: Seen) => void seen.push(what);
-	const loopbackServer = holding(see, held);
+/** A thread of a Codex with the plugin in it. */
+interface Thread {
+	readonly root: string;
+	readonly send: AppServer["send"];
+	/** Starts a turn with one prompt. */
+	readonly start: (mode?: "plan") => Promise<void>;
+	readonly close: () => Promise<void>;
+}
+
+/** Starts a thread whose model takes the steps `stepsIn` gives for the test's folder. */
+const startThread = async ({
+	loopbackServer,
+	stepsIn,
+	requests,
+	heard,
+}: {
+	readonly loopbackServer: Server;
+	readonly stepsIn: (root: string) => ReadonlyArray<Step>;
+	readonly requests: Array<string>;
+	readonly heard: (message: AppMessage) => void;
+}): Promise<Thread> => {
 	const { root, env, project, configPath, config } = await install(await listen(loopbackServer));
-	const marker = join(root, "ran");
-
-	const modelServer = model(
-		[
-			{
-				call: "exec_command",
-				input: {
-					cmd: `touch ${marker}`,
-					sandbox_permissions: "require_escalated",
-					justification: "Make a file?",
-				},
-			},
-		],
-		requests,
-	);
-
+	const modelServer = model(stepsIn(root), requests);
 	const asking = modelConfig(await listen(modelServer));
 	writeFileSync(configPath, [...asking.top, config, ...asking.tables, ""].join("\n"));
 	await trust(env, project, configPath);
 
-	const boxes: Array<number | string> = [];
-	const prompts: Array<number | string> = [];
-
-	const { stop, send, ask } = appServer(env, project, ({ id, method, params }) => {
-		if (method === "mcpServer/elicitation/request" && id !== undefined) {
-			boxes.push(id);
-			see("box shown");
-		} else if (method === "item/commandExecution/requestApproval" && id !== undefined) {
-			prompts.push(id);
-			see("codex asked");
-		} else if (method === "serverRequest/resolved" && boxes.includes(params?.requestId ?? "")) {
-			see("box gone");
-		} else if (method === "hook/completed" && params?.run?.eventName === "permissionRequest") {
-			see(`hook ${params.run.status}`);
-		} else if (method === "turn/completed") {
-			see("turn ended");
-		}
-	});
-
+	const { stop, send, ask } = appServer(env, project, heard);
 	await ask("initialize", HELLO);
 	send({ method: "initialized" });
 
@@ -410,16 +392,106 @@ export const startApproval = async (): Promise<Approval> => {
 		throw new Error("Codex started no thread.");
 	}
 
-	await ask("turn/start", {
-		threadId: thread.id,
-		input: [{ type: "text", text: "Start.", text_elements: [] }],
+	const start = async (mode?: "plan") => {
+		await ask("turn/start", {
+			threadId: thread.id,
+			input: [{ type: "text", text: "Start.", text_elements: [] }],
+			...(mode === undefined
+				? undefined
+				: { collaborationMode: { mode, settings: { model: "fake-model" } } }),
+		});
+	};
+
+	const close = async () => {
+		await stop();
+
+		for (const server of [loopbackServer, modelServer]) {
+			server.close();
+			server.closeAllConnections();
+		}
+
+		await removeHome(root);
+	};
+
+	return { root, send, start, close };
+};
+
+/** What a turn in plan mode that ended with `say` had the model asked: each request, in order. */
+export const planTurn = async (say: string): Promise<ReadonlyArray<string>> => {
+	const requests: Array<string> = [];
+	const { promise: over, resolve: ended } = Promise.withResolvers<void>();
+
+	const thread = await startThread({
+		loopbackServer: holding(() => {}, []),
+		stepsIn: () => [{ say }, { say: "Done." }],
+		requests,
+		heard: ({ method }) => {
+			if (method === "turn/completed") {
+				ended();
+			}
+		},
 	});
+
+	try {
+		await thread.start("plan");
+		await over;
+	} finally {
+		await thread.close();
+	}
+
+	return requests;
+};
+
+/** The file the agent's command makes, which says it ran. */
+const markerIn = (root: string) => join(root, "ran");
+
+/** Starts a Codex whose agent runs a command it must ask about. */
+export const startApproval = async (): Promise<Approval> => {
+	const seen: Array<Seen> = [];
+	const held: Array<Held> = [];
+	const requests: Array<string> = [];
+	const see = (what: Seen) => void seen.push(what);
+
+	const boxes: Array<number | string> = [];
+	const prompts: Array<number | string> = [];
+
+	const { root, send, start, close } = await startThread({
+		loopbackServer: holding(see, held),
+		stepsIn: (folder) => [
+			{
+				call: "exec_command",
+				input: {
+					cmd: `touch ${markerIn(folder)}`,
+					sandbox_permissions: "require_escalated",
+					justification: "Make a file?",
+				},
+			},
+		],
+		requests,
+		heard: ({ id, method, params }) => {
+			if (method === "mcpServer/elicitation/request" && id !== undefined) {
+				boxes.push(id);
+				see("box shown");
+			} else if (method === "item/commandExecution/requestApproval" && id !== undefined) {
+				prompts.push(id);
+				see("codex asked");
+			} else if (method === "serverRequest/resolved" && boxes.includes(params?.requestId ?? "")) {
+				see("box gone");
+			} else if (method === "hook/completed" && params?.run?.eventName === "permissionRequest") {
+				see(`hook ${params.run.status}`);
+			} else if (method === "turn/completed") {
+				see("turn ended");
+			}
+		},
+	});
+
+	await start();
 
 	return {
 		seen,
 		held,
 		requests,
-		ran: () => existsSync(marker),
+		ran: () => existsSync(markerIn(root)),
 		answerBox: (action) => {
 			send({
 				id: boxes.at(-1),
@@ -429,15 +501,6 @@ export const startApproval = async (): Promise<Approval> => {
 		answerCodex: (decision) => {
 			send({ id: prompts.at(-1), result: { decision } });
 		},
-		close: async () => {
-			await stop();
-
-			for (const server of [loopbackServer, modelServer]) {
-				server.close();
-				server.closeAllConnections();
-			}
-
-			await removeHome(root);
-		},
+		close,
 	};
 };

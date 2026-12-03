@@ -21,6 +21,7 @@ interface HookEvent {
 	readonly tool_name?: string;
 	readonly stop_hook_active?: boolean;
 	readonly last_assistant_message?: string | null;
+	readonly transcript_path?: string | null;
 }
 
 /** What a hook prints, as these cases read it. */
@@ -253,12 +254,44 @@ describe("Codex's own question", () => {
 	});
 });
 
-/** What the turn-end hook prints for a turn that ended with a message. */
-const ending = (message: string | null | undefined, stopHookActive?: boolean) =>
+/** A line of Codex's session file: a message of `role`'s. */
+const line = (role: string, text: string) =>
+	JSON.stringify({
+		type: "response_item",
+		payload: { type: "message", role, content: [{ type: "output_text", text }] },
+	});
+
+/** A session file of Codex's with these lines. */
+const session = (...lines: ReadonlyArray<string>) => {
+	const path = join(mkdtempSync(join(root, "session-")), "rollout.jsonl");
+	writeFileSync(path, `${lines.join("\n")}\n`);
+
+	return path;
+};
+
+/** What Codex writes to its session file around a turn's last message. */
+const around = (text: string) => [
+	JSON.stringify({ type: "session_meta", payload: {} }),
+	line("assistant", "An earlier turn's words."),
+	line("user", "Go on."),
+	line("assistant", text),
+	JSON.stringify({ type: "event_msg", payload: { type: "token_count" } }),
+];
+
+/**
+ * What the turn-end hook prints for a turn that ended with a message, which the session file has as the
+ * model wrote it: the same, unless `file` is another.
+ */
+const ending = (
+	message: string | null | undefined,
+	stopHookActive?: boolean,
+	file: string | null | undefined = session(...around(message ?? "")),
+) =>
 	run("turn-end.mjs", {
 		hook_event_name: "Stop",
 		...(message === undefined ? undefined : { last_assistant_message: message }),
 		...(stopHookActive === undefined ? undefined : { stop_hook_active: stopHookActive }),
+		...(file === undefined ? undefined : { transcript_path: file }),
 	});
 
 describe("a turn's end", () => {
@@ -289,6 +322,49 @@ describe("a turn's end", () => {
 	it("is left alone with a plan in it, which Codex puts to the person itself", () => {
 		const plan = "<proposed_plan>\n# Plan\n\nMove the port.\n</proposed_plan>\n\nShall I start?";
 		expect(ending(plan, false)).toBeUndefined();
+	});
+
+	// In plan mode Codex takes the plan out of the message it gives a hook, and not out of its session file.
+	it("is left alone with a plan that Codex took out of its message", () => {
+		const whole = "Here it is.\n\n<proposed_plan>\n# Plan\n</proposed_plan>\n\nShall I start?";
+		const given = "Here it is.\n\n\nShall I start?";
+		expect(ending(given, false, session(...around(whole)))).toBeUndefined();
+	});
+
+	it("is left alone when Codex names no session file", () => {
+		const event = {
+			hook_event_name: "Stop",
+			last_assistant_message: "Should I push?",
+			stop_hook_active: false,
+		};
+
+		expect(run("turn-end.mjs", event)).toBeUndefined();
+		expect(run("turn-end.mjs", { ...event, transcript_path: null })).toBeUndefined();
+	});
+
+	it("is left alone when the session file can't be read", () => {
+		expect(ending("Should I push?", false, join(root, "missing.jsonl"))).toBeUndefined();
+		expect(ending("Should I push?", false, root)).toBeUndefined();
+	});
+
+	it.each([
+		["is empty", []],
+		["isn't JSON", ["Should I push?"]],
+		["ends partway through a line", [line("assistant", "Should I push?"), '{"type":"resp']],
+		["has no message of the agent's", [line("user", "Should I push?")]],
+		["has another message last", [line("assistant", "Should I push?"), line("assistant", "Yes.")]],
+		[
+			"has lines of another shape",
+			["null", "[]", '"text"', '{"type":"message","role":"assistant","text":"Should I push?"}'],
+		],
+		[
+			"has content of another shape",
+			[
+				'{"type":"response_item","payload":{"type":"message","role":"assistant","content":"Should I push?"}}',
+			],
+		],
+	])("is left alone when the session file %s", (_, lines) => {
+		expect(ending("Should I push?", false, session(...lines))).toBeUndefined();
 	});
 
 	it("is sent back when it only mentions a plan's tag in code", () => {
