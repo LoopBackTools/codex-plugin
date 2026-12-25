@@ -126,9 +126,15 @@ describe("the project an ask names", () => {
 		expect(projectFrom(worktree)).toBe("acme");
 	});
 
-	it("is the working directory's outside a repository, and where it is gone", () => {
+	it("is the working directory's outside a repository", () => {
 		expect(projectFrom(loose)).toBe("notes");
-		expect(projectFrom(join(root, "deleted"))).toBe("deleted");
+	});
+
+	it("is none where the working directory is gone, as Loopback isn't asked there", () => {
+		const { context, message } = starting(join(root, "deleted"));
+		expect(context).toContain("Don't use Loopback in this session");
+		expect(context).not.toContain('project: "');
+		expect(message).toContain("couldn't ask Codex");
 	});
 
 	it("is the checkout's own where its .git is kept apart", () => {
