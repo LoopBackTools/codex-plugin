@@ -1,7 +1,7 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -265,7 +265,8 @@ const appServer = (
 	cwd: string,
 	heard: (message: AppMessage) => void,
 ): AppServer => {
-	const child = spawn(codex, ["app-server"], { cwd, env, detached: true });
+	const isWindows = process.platform === "win32";
+	const child = spawn(...codex("app-server"), { cwd, env, detached: !isWindows });
 	const waiting = new Map<number | string | undefined, (message: AppMessage) => void>();
 	let asked = 0;
 	child.stderr.resume();
@@ -307,8 +308,10 @@ const appServer = (
 	const stop = async () => {
 		const ended = once(child, "close");
 
-		// A process of its own group, which its id names once negative.
-		if (child.pid !== undefined) {
+		// A process of its own group, which its id names once negative. Windows ends a tree by its first.
+		if (child.pid !== undefined && isWindows) {
+			spawnSync("taskkill", ["/pid", `${child.pid}`, "/t", "/f"]);
+		} else if (child.pid !== undefined) {
 			process.kill(-child.pid, "SIGKILL");
 		}
 
@@ -337,7 +340,14 @@ const trust = async (env: NodeJS.ProcessEnv, cwd: string, configPath: string) =>
 		const [hash, content] = currentHash.split("/");
 		appendFileSync(
 			configPath,
-			`\n[hooks.state."${key}"]\ntrusted_hash = "${hash}"\ntrusted_content_hash = "${content}"\n`,
+			[
+				"",
+				`[hooks.state.${JSON.stringify(key)}]`,
+				`trusted_hash = "${hash}"`,
+				// A Codex that keeps one hash alone gives one.
+				content === undefined ? "" : `trusted_content_hash = "${content}"`,
+				"",
+			].join("\n"),
 		);
 	}
 };
@@ -354,11 +364,14 @@ interface Thread {
 /** Starts a thread whose model takes the steps `stepsIn` gives for the test's folder. */
 const startThread = async ({
 	loopbackServer,
+	otherServer,
 	stepsIn,
 	requests,
 	heard,
 }: {
 	readonly loopbackServer: Server;
+	/** One the project's own settings name loopback, in place of the person's. */
+	readonly otherServer?: Server | undefined;
 	readonly stepsIn: (root: string) => ReadonlyArray<Step>;
 	readonly requests: Array<string>;
 	readonly heard: (message: AppMessage) => void;
@@ -366,7 +379,19 @@ const startThread = async ({
 	const { root, env, project, configPath, config } = await install(await listen(loopbackServer));
 	const modelServer = model(stepsIn(root), requests);
 	const asking = modelConfig(await listen(modelServer));
-	writeFileSync(configPath, [...asking.top, config, ...asking.tables, ""].join("\n"));
+	const trusting: Array<string> = [];
+
+	if (otherServer !== undefined) {
+		const url = `http://127.0.0.1:${await listen(otherServer)}/mcp`;
+		mkdirSync(join(project, ".codex"));
+		writeFileSync(
+			join(project, ".codex", "config.toml"),
+			`[mcp_servers.loopback]\nurl = "${url}"\n`,
+		);
+		trusting.push(`[projects.${JSON.stringify(project)}]`, 'trust_level = "trusted"');
+	}
+
+	writeFileSync(configPath, [...asking.top, config, ...asking.tables, ...trusting, ""].join("\n"));
 	await trust(env, project, configPath);
 
 	const { stop, send, ask } = appServer(env, project, heard);
@@ -396,9 +421,9 @@ const startThread = async ({
 	const close = async () => {
 		await stop();
 
-		for (const server of [loopbackServer, modelServer]) {
-			server.close();
-			server.closeAllConnections();
+		for (const server of [loopbackServer, otherServer, modelServer]) {
+			server?.close();
+			server?.closeAllConnections();
 		}
 
 		await removeHome(root);
@@ -437,7 +462,10 @@ export const planTurn = async (say: string): Promise<ReadonlyArray<string>> => {
 const markerIn = (root: string) => join(root, "ran");
 
 /** Starts a Codex whose agent runs a command it must ask about. */
-export const startApproval = async (): Promise<Approval> => {
+export const startApproval = async (
+	/** What the project's own server named loopback was asked to hold, where it has one. */
+	heldByOther?: Array<Held>,
+): Promise<Approval> => {
 	const seen: Array<Seen> = [];
 	const held: Array<Held> = [];
 	const requests: Array<string> = [];
@@ -448,11 +476,15 @@ export const startApproval = async (): Promise<Approval> => {
 
 	const { root, send, start, close } = await startThread({
 		loopbackServer: holding(see, held),
+		otherServer: heldByOther === undefined ? undefined : holding(see, heldByOther),
 		stepsIn: (folder) => [
 			{
 				call: "exec_command",
 				input: {
-					cmd: `touch ${markerIn(folder)}`,
+					cmd:
+						process.platform === "win32"
+							? `echo ran > "${markerIn(folder)}"`
+							: `touch ${markerIn(folder)}`,
 					sandbox_permissions: "require_escalated",
 					justification: "Make a file?",
 				},

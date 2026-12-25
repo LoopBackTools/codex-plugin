@@ -27,7 +27,18 @@ import { agentTools } from "../../scripts/agent-tools.ts";
 
 const repository = join(import.meta.dirname, "..", "..");
 
-export const codex = join(repository, "node_modules", ".bin", "codex");
+/** Another Codex than package.json's, by the path of its launcher: CI runs the cases of one before `onFailure`. */
+const launcher =
+	process.env["LOOPBACK_TEST_CODEX"] ??
+	join(repository, "node_modules", "@openai", "codex", "bin", "codex.js");
+
+/** Codex with these arguments. By its launcher, as Windows starts no shell script. */
+export const codex = (...args: ReadonlyArray<string>): readonly [string, ReadonlyArray<string>] => [
+	process.execPath,
+	[launcher, ...args],
+];
+
+const isWindows = process.platform === "win32";
 
 /** A JSON value, as Codex sends one. */
 export type Json = string | number | boolean | null | ReadonlyArray<Json> | JsonObject;
@@ -209,7 +220,7 @@ export interface Rig {
 
 /** Runs Codex in a home of its own, given nothing of the test's environment but its PATH. */
 const spawnCodex = async (home: string, cwd: string, args: ReadonlyArray<string>) => {
-	const child = spawn(codex, args, {
+	const child = spawn(...codex(...args), {
 		cwd,
 		env: closed(home),
 		stdio: ["ignore", "pipe", "pipe"],
@@ -240,10 +251,10 @@ export interface Installed {
 	readonly env: NodeJS.ProcessEnv;
 }
 
-/** What runs from a test's home: each process's id, and its command. */
+/** What runs from a test's home: each process's id, and its command. Windows ends them with the test. */
 const runningFrom = (root: string) =>
-	spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" })
-		.stdout.split("\n")
+	(isWindows ? "" : spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" }).stdout)
+		.split("\n")
 		.filter((line) => line.includes(`${root}/`))
 		.map((line) => {
 			const [, pid = "", command = ""] = /^\s*(\d+)\s+(.*)$/.exec(line) ?? [];
@@ -288,12 +299,24 @@ export const removeHome = async (root: string) => {
 /** A proxy nothing answers at: what Codex, or the git it runs, asks of anywhere but this machine fails. */
 const SHUT = "http://127.0.0.1:9";
 
+/** What a program needs to start on Windows, and the folders it takes for the person's. */
+const windows = (home: string): NodeJS.ProcessEnv => ({
+	SystemRoot: process.env["SystemRoot"],
+	ComSpec: process.env["ComSpec"],
+	PATHEXT: process.env["PATHEXT"],
+	USERPROFILE: home,
+	APPDATA: home,
+	LOCALAPPDATA: home,
+	TEMP: home,
+	TMP: home,
+});
+
 /** The environment Codex runs in: nothing of the test's own but its PATH, and no way out of this machine. */
 const closed = (home: string): NodeJS.ProcessEnv => ({
+	...(isWindows ? windows(home) : { TMPDIR: home }),
 	PATH: process.env["PATH"],
 	HOME: home,
 	CODEX_HOME: join(home, ".codex"),
-	TMPDIR: home,
 	HTTP_PROXY: SHUT,
 	HTTPS_PROXY: SHUT,
 	ALL_PROXY: SHUT,

@@ -1,6 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { basename, dirname } from "node:path";
 
+/** The plugin's own folder, which git is started from: `-C` names the folder it answers for. */
+const HERE = import.meta.dirname;
+
 /**
  * What git answers in a folder, or nothing where it can't. A GIT_DIR of the session's own would answer
  * for another repository than the folder's, so git isn't given the ones that say where a repository is.
@@ -11,7 +14,7 @@ import { basename, dirname } from "node:path";
  */
 const git = (cwd, args) => {
 	const { GIT_DIR: _dir, GIT_WORK_TREE: _tree, GIT_COMMON_DIR: _common, ...env } = process.env;
-	const { stdout } = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", env });
+	const { stdout } = spawnSync("git", ["-C", cwd, ...args], { cwd: HERE, encoding: "utf8", env });
 
 	return (stdout ?? "").trim();
 };

@@ -33,6 +33,8 @@ interface Handler {
 	readonly type: string;
 	readonly command?: string;
 	readonly server?: string;
+	readonly commandWindows?: string;
+	readonly onFailure?: string;
 }
 
 interface Hooks {
@@ -67,6 +69,12 @@ const scriptOf = (command: string | undefined) =>
 		.exec(command ?? "")
 		?.slice(1)
 		.find((script) => script !== undefined);
+
+/** The line that runs the check on Windows, whose own shell wants its own slashes. */
+const onWindows = (event: string) => `"\${PLUGIN_ROOT}\\hooks\\guard.cmd" ${event}`;
+
+/** The line that runs one of the others there. */
+const runOnWindows = (script: string) => `"\${PLUGIN_ROOT}\\hooks\\run.cmd" ${script}`;
 
 /** The hooks that run a script: all but those that call Loopback themselves. */
 const commands = handlers.filter(({ type }) => type !== "mcp_tool");
@@ -166,7 +174,12 @@ describe("the hooks", () => {
 							cwd: "${cwd}",
 						},
 					},
-					{ type: "command", command: 'sh "${PLUGIN_ROOT}/hooks/guard.sh" PermissionRequest' },
+					{
+						type: "command",
+						command: 'sh "${PLUGIN_ROOT}/hooks/guard.sh" PermissionRequest',
+						commandWindows: onWindows("PermissionRequest"),
+						onFailure: "block",
+					},
 				],
 			},
 		]);
@@ -189,6 +202,58 @@ describe("the hooks", () => {
 		}
 	});
 
+	it("each have a line of their own for Windows, which runs the plugin's own script by its whole path", () => {
+		expect(
+			commands
+				.filter(({ command }) => scriptOf(command) !== "guard.sh")
+				.map(({ command, commandWindows }) => ({ script: scriptOf(command), commandWindows })),
+		).toEqual(
+			["session-start.mjs", "redirect-question.mjs", "turn-end.mjs"].map((script) => ({
+				script,
+				commandWindows: runOnWindows(script),
+			})),
+		);
+
+		for (const { commandWindows } of commands) {
+			expect(commandWindows).toMatch(/^"\$\{PLUGIN_ROOT\}\\hooks\\(?:guard|run)\.cmd" /);
+		}
+	});
+
+	it("use the node on the PATH, in both of the scripts for Windows", () => {
+		for (const script of ["guard.cmd", "run.cmd"]) {
+			const lines = text("plugin", "hooks", script).split(/\r?\n/);
+			const start = lines.indexOf("setlocal");
+
+			expect(lines[start + 1], script).toBe('set "NoDefaultCurrentDirectoryInExePath=1"');
+			expect(lines[start + 2], script).toMatch(/^call node "%~dp0/);
+			expect(
+				lines.filter((line) => /\bnode "/.test(line)),
+				script,
+			).toEqual([lines[start + 2]]);
+		}
+	});
+
+	// Blocking a turn's end would send the agent on, so a check that fails there is passed over.
+	it("check whose server it is on Windows too, and refuse the call where that fails", () => {
+		const checks = Object.entries(hooks).flatMap(([event, groups]) =>
+			groups.flatMap((group) =>
+				group.hooks
+					.filter(({ command }) => scriptOf(command) === "guard.sh")
+					.map(({ commandWindows, onFailure }) => ({ event, commandWindows, onFailure })),
+			),
+		);
+
+		expect(checks).toEqual([
+			{ event: "PreToolUse", commandWindows: onWindows("PreToolUse"), onFailure: "block" },
+			{
+				event: "PermissionRequest",
+				commandWindows: onWindows("PermissionRequest"),
+				onFailure: "block",
+			},
+			{ event: "Stop", commandWindows: onWindows("Stop"), onFailure: undefined },
+		]);
+	});
+
 	// Every placeholder is one every turn's end carries: one that isn't there fails the hook.
 	it("tells Loopback of every turn's end, for the prompts the turn left open, and waits little for it", () => {
 		expect(
@@ -206,7 +271,11 @@ describe("the hooks", () => {
 	});
 
 	it("are all that the folder holds, with what they import", () => {
-		const run = new Set(commands.map(({ command }) => scriptOf(command)));
+		const run = new Set([
+			...commands.map(({ command }) => scriptOf(command)),
+			...commands.map(({ commandWindows }) => /hooks\\([a-z.]+)"/.exec(commandWindows ?? "")?.[1]),
+		]);
+
 		const held = readdirSync(join(pluginFolder, "hooks")).filter((name) => name !== "hooks.json");
 		const sources = held.map((name) => text("plugin", "hooks", name)).join("\n");
 		const unused = held.filter((name) => !run.has(name) && !sources.includes(`/${name}"`));

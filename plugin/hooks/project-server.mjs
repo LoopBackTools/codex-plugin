@@ -42,7 +42,8 @@ const ROOT_MARKERS = [".git"];
 /** @param {string} path */
 const real = (path) => {
 	try {
-		return realpathSync(path);
+		// The native one gives Windows' folders in the letters they are kept in.
+		return realpathSync.native(path);
 	} catch {
 		return resolve(path);
 	}

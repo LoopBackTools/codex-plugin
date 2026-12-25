@@ -25,3 +25,35 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm test
+
+  # The check of whose server it is, by itself and in a real Codex: Windows runs another script for it.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run test/windows.test.ts test/codex/other-server.test.ts
+
+  # A Codex from before `onFailure`: it has to pass over the field, and still run the check.
+  older-codex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: mkdir "$RUNNER_TEMP/older" && echo '{"private":true}' >"$RUNNER_TEMP/older/package.json"
+      - run: pnpm --dir "$RUNNER_TEMP/older" add @openai/codex@0.170.0
+      - run: pnpm vitest run test/codex/other-server.test.ts
+        env:
+          LOOPBACK_TEST_CODEX: ${{ runner.temp }}/older/node_modules/@openai/codex/bin/codex.js

@@ -3,7 +3,11 @@
 		"SessionStart": [
 			{
 				"hooks": [
-					{ "type": "command", "command": "node \"${PLUGIN_ROOT}/hooks/session-start.mjs\"" }
+					{
+						"type": "command",
+						"command": "node \"${PLUGIN_ROOT}/hooks/session-start.mjs\"",
+						"commandWindows": "\"${PLUGIN_ROOT}\\hooks\\run.cmd\" session-start.mjs"
+					}
 				]
 			}
 		],
@@ -11,13 +15,22 @@
 			{
 				"matcher": "^request_user_input$",
 				"hooks": [
-					{ "type": "command", "command": "node \"${PLUGIN_ROOT}/hooks/redirect-question.mjs\"" }
+					{
+						"type": "command",
+						"command": "node \"${PLUGIN_ROOT}/hooks/redirect-question.mjs\"",
+						"commandWindows": "\"${PLUGIN_ROOT}\\hooks\\run.cmd\" redirect-question.mjs"
+					}
 				]
 			},
 			{
 				"matcher": "^mcp__loopback__",
 				"hooks": [
-					{ "type": "command", "command": "sh \"${PLUGIN_ROOT}/hooks/guard.sh\" PreToolUse" }
+					{
+						"type": "command",
+						"command": "sh \"${PLUGIN_ROOT}/hooks/guard.sh\" PreToolUse",
+						"commandWindows": "\"${PLUGIN_ROOT}\\hooks\\guard.cmd\" PreToolUse",
+						"onFailure": "block"
+					}
 				]
 			}
 		],
@@ -39,14 +52,23 @@
 							"cwd": "${cwd}"
 						}
 					},
-					{ "type": "command", "command": "sh \"${PLUGIN_ROOT}/hooks/guard.sh\" PermissionRequest" }
+					{
+						"type": "command",
+						"command": "sh \"${PLUGIN_ROOT}/hooks/guard.sh\" PermissionRequest",
+						"commandWindows": "\"${PLUGIN_ROOT}\\hooks\\guard.cmd\" PermissionRequest",
+						"onFailure": "block"
+					}
 				]
 			}
 		],
 		"Stop": [
 			{
 				"hooks": [
-					{ "type": "command", "command": "node \"${PLUGIN_ROOT}/hooks/turn-end.mjs\"" },
+					{
+						"type": "command",
+						"command": "node \"${PLUGIN_ROOT}/hooks/turn-end.mjs\"",
+						"commandWindows": "\"${PLUGIN_ROOT}\\hooks\\run.cmd\" turn-end.mjs"
+					},
 					{
 						"type": "mcp_tool",
 						"server": "loopback",
@@ -59,7 +81,11 @@
 							"reply": "none"
 						}
 					},
-					{ "type": "command", "command": "sh \"${PLUGIN_ROOT}/hooks/guard.sh\" Stop" }
+					{
+						"type": "command",
+						"command": "sh \"${PLUGIN_ROOT}/hooks/guard.sh\" Stop",
+						"commandWindows": "\"${PLUGIN_ROOT}\\hooks\\guard.cmd\" Stop"
+					}
 				]
 			}
 		]

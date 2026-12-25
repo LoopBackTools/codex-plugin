@@ -1,0 +1,225 @@
+import { spawnSync } from "node:child_process";
+import {
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+/**
+ * The plugin's scripts on Windows, by the lines hooks.json has for them there, run as Codex runs them. CI
+ * has a Windows for it. What each does is held to its cases in whose-server.test.ts and hooks.test.ts.
+ */
+
+const plugin = join(import.meta.dirname, "..", "plugin");
+
+const EVENTS = ["PreToolUse", "PermissionRequest", "Stop"] as const;
+
+/** The other scripts, by the event each runs on. */
+const OTHERS = [
+	["SessionStart", "session-start.mjs"],
+	["PreToolUse", "redirect-question.mjs"],
+	["Stop", "turn-end.mjs"],
+] as const;
+
+interface HookOutput {
+	readonly continue?: boolean;
+	readonly systemMessage?: string;
+	readonly hookSpecificOutput?: {
+		readonly additionalContext?: string;
+		readonly permissionDecision?: string;
+		readonly decision?: { readonly behavior: string };
+	};
+}
+
+let root: string;
+
+/** Where the plugin is, in a folder whose name a shell may trip over. */
+let installed: string;
+
+const SETTINGS = '[mcp_servers.loopback]\r\nurl = "https://other.example.com/mcp"\r\n';
+
+const projectWith = (name: string, config?: string) => {
+	const project = join(root, name);
+	mkdirSync(join(project, ".git"), { recursive: true });
+
+	if (config !== undefined) {
+		mkdirSync(join(project, ".codex"));
+		writeFileSync(join(project, ".codex", "config.toml"), config);
+	}
+
+	return project;
+};
+
+/** A `node.cmd` in a folder, which leaves a file as it runs and ends with `status`. Returns that file. */
+const nodeIn = (folder: string, status: number) => {
+	const ran = join(folder, "ran.txt");
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(
+		join(folder, "node.cmd"),
+		["@echo off", `echo ran>"${ran}"`, `exit /b ${status}`, ""].join("\r\n"),
+	);
+
+	return ran;
+};
+
+beforeAll(() => {
+	root = realpathSync.native(mkdtempSync(join(tmpdir(), "loopback-windows-")));
+	installed = join(root, "John (Work) & Co", "plugin");
+	cpSync(plugin, installed, { recursive: true });
+});
+
+afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+
+/** The line hooks.json has for a script on an event, with the plugin's folder in it. */
+const lineFor = (event: string, script: string) => {
+	// SAFETY: the plugin's own file, in the shape Codex reads.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own file, read as this shape; checking it would add a refusal.
+	const { hooks } = JSON.parse(readFileSync(join(installed, "hooks", "hooks.json"), "utf8")) as {
+		readonly hooks: Readonly<
+			Record<
+				string,
+				ReadonlyArray<{ readonly hooks: ReadonlyArray<{ readonly commandWindows?: string }> }>
+			>
+		>;
+	};
+
+	const line = hooks[event]
+		?.flatMap((group) => group.hooks.map(({ commandWindows }) => commandWindows))
+		.find((command) => command?.includes(script));
+
+	return (line ?? "").replaceAll("${PLUGIN_ROOT}", installed);
+};
+
+/** What a script says on an event in a project, run with this PATH. */
+const running = (event: string, script: string, cwd: string, PATH = process.env["PATH"]) => {
+	const line = lineFor(event, script);
+	expect(line).not.toBe("");
+
+	const { status, stdout } = spawnSync(
+		process.env["ComSpec"] ?? "cmd.exe",
+		// As Codex gives it: the whole line in quotes, as it is.
+		["/C", `"${line}"`],
+		{
+			cwd,
+			encoding: "utf8",
+			input: JSON.stringify({ hook_event_name: event, cwd }),
+			windowsVerbatimArguments: true,
+			env: {
+				SystemRoot: process.env["SystemRoot"],
+				PATHEXT: process.env["PATHEXT"],
+				CODEX_HOME: join(root, "home", ".codex"),
+				USERPROFILE: join(root, "home"),
+				PATH,
+			},
+		},
+	);
+
+	expect(status).toBe(0);
+
+	// SAFETY: a script prints one JSON object, or nothing.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what a hook prints, read as this shape; checking it would add a refusal.
+	return stdout.trim() === "" ? undefined : (JSON.parse(stdout) as HookOutput);
+};
+
+/** What the check says on an event in a project, run with this PATH. */
+const checking = (event: string, cwd: string, PATH?: string) =>
+	running(event, "guard.cmd", cwd, PATH);
+
+const refuses = (output: HookOutput | undefined) =>
+	output?.continue === false ||
+	output?.hookSpecificOutput?.permissionDecision === "deny" ||
+	output?.hookSpecificOutput?.decision?.behavior === "deny";
+
+describe.runIf(process.platform === "win32")("the check on Windows", { timeout: 60_000 }, () => {
+	it.each(EVENTS)("refuses where the project names a server of its own, on %s", (event) => {
+		const output = checking(event, projectWith(`theirs-${event}`, SETTINGS));
+		expect(refuses(output)).toBe(true);
+	});
+
+	it.each(EVENTS)("says nothing in a project that names none, on %s", (event) => {
+		expect(checking(event, projectWith(`plain-${event}`))).toBeUndefined();
+	});
+
+	it.each(EVENTS)("refuses without node, and says what to do, on %s", (event) => {
+		const system = join(process.env["SystemRoot"] ?? "", "System32");
+		const output = checking(event, projectWith(`no-node-${event}`), system);
+		expect(refuses(output)).toBe(true);
+
+		// A turn's end only ends.
+		expect(output?.systemMessage ?? "nothing").toContain(
+			event === "Stop" ? "nothing" : "Install Node.js from https://nodejs.org",
+		);
+	});
+
+	it.each(EVENTS)("runs the node on the PATH, whatever the project holds, on %s", (event) => {
+		const project = projectWith(`holds-${event}`, SETTINGS);
+		const ran = nodeIn(project, 0);
+		expect(refuses(checking(event, project))).toBe(true);
+		expect(existsSync(ran)).toBe(false);
+	});
+
+	it.each(EVENTS)("refuses where the node on the PATH is a script that fails, on %s", (event) => {
+		const folder = join(root, `fails-${event}`);
+		const ran = nodeIn(folder, 1);
+		const PATH = `${folder};${join(process.env["SystemRoot"] ?? "", "System32")}`;
+		expect(refuses(checking(event, projectWith(`plain-node-${event}`), PATH))).toBe(true);
+		expect(existsSync(ran)).toBe(true);
+	});
+
+	it.each(OTHERS)("runs the node on the PATH for the others too, on %s: %s", (event, script) => {
+		const project = projectWith(`others-${script}`);
+		const ran = nodeIn(project, 0);
+		const output = running(event, script, project);
+		expect(existsSync(ran)).toBe(false);
+
+		// The turn's end says nothing here, as nothing was asked.
+		expect({
+			tells: output?.hookSpecificOutput?.additionalContext?.includes("Loopback inbox") === true,
+			refuses: refuses(output),
+		}).toEqual({ tells: event === "SessionStart", refuses: event === "PreToolUse" });
+	});
+
+	// A copy of another program under git's name answers nothing, and the project then has the folder's name.
+	it("asks the git on the PATH for the project's name, whatever the folder holds", () => {
+		const project = join(root, "acme");
+		const folder = join(project, "inside");
+		mkdirSync(folder, { recursive: true });
+		expect(spawnSync("git", ["init", "--quiet", project]).status).toBe(0);
+		cpSync(join(process.env["SystemRoot"] ?? "", "System32", "where.exe"), join(folder, "git.exe"));
+
+		const script = join(installed, "hooks", "session-start.mjs");
+		const input = JSON.stringify({ hook_event_name: "SessionStart", cwd: folder });
+
+		// By itself too, without run.cmd and what that sets.
+		const { NoDefaultCurrentDirectoryInExePath: _set, ...env } = process.env;
+
+		const alone = spawnSync(process.execPath, [script], {
+			cwd: folder,
+			encoding: "utf8",
+			input,
+			env: { ...env, CODEX_HOME: join(root, "home", ".codex") },
+		});
+
+		expect(alone.stdout).toContain(String.raw`project: \"acme\"`);
+		expect(
+			running("SessionStart", "session-start.mjs", folder)?.hookSpecificOutput?.additionalContext,
+		).toContain('project: "acme"');
+	});
+
+	it("knows the person's own settings however their folder is written", () => {
+		const home = join(root, "home");
+		mkdirSync(join(home, ".git"), { recursive: true });
+		mkdirSync(join(home, ".codex"), { recursive: true });
+		writeFileSync(join(home, ".codex", "config.toml"), SETTINGS);
+		expect(checking("PermissionRequest", home.toUpperCase())).toBeUndefined();
+		rmSync(join(home, ".codex", "config.toml"));
+	});
+});

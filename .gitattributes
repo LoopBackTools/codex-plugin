@@ -1,0 +1,2 @@
+# Windows' own shell reads a script with its own line ends.
+*.cmd text eol=crlf

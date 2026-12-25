@@ -51,6 +51,11 @@ config.toml files Codex reads (`project-server.mjs`), before Loopback is asked a
   and so do a project's of more than 256 KB: Codex waits only so long for a hook.
 - **Where `node` isn't there, or the check fails,** `guard.sh` refuses wherever the settings of
   the folder, or of one above it, have `mcp_servers` or a backslash in them. Codex passes over a hook that fails, so it never may.
+- **On Windows** there is no `sh`, so Codex runs `guard.cmd` in its place (`commandWindows`). Without `node` it
+  refuses every approval and every call of Loopback's tools, as nothing else there reads the settings. The
+  other scripts are run by `run.cmd` there. Both use the `node` on the `PATH`.
+- **Where the script itself doesn't run, or takes too long,** Codex refuses the call too (`onFailure`), from
+  0.173.0 on.
 
 ## Approvals
 
