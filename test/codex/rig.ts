@@ -13,7 +13,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { text as bodyOf } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 import { agentTools } from "../../scripts/agent-tools.ts";
@@ -31,6 +31,9 @@ const repository = join(import.meta.dirname, "..", "..");
 const launcher =
 	process.env["LOOPBACK_TEST_CODEX"] ??
 	join(repository, "node_modules", "@openai", "codex", "bin", "codex.js");
+
+/** The folder npm put that Codex's `codex` in, which the plugin's hooks find it by. */
+const programs = join(launcher, "..", "..", "..", "..", ".bin");
 
 /** Codex with these arguments. By its launcher, as Windows starts no shell script. */
 export const codex = (...args: ReadonlyArray<string>): readonly [string, ReadonlyArray<string>] => [
@@ -252,8 +255,22 @@ export interface Installed {
 }
 
 /** What runs from a test's home: each process's id, and its command. Windows ends them with the test. */
-const runningFrom = (root: string) =>
-	(isWindows ? "" : spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" }).stdout)
+const runningFrom = (root: string) => {
+	if (isWindows) {
+		return [];
+	}
+
+	const { error, stdout } = spawnSync("ps", ["-axo", "pid=,command="], {
+		encoding: "utf8",
+		// Past its limit Node cuts the list off, and what still runs could stand after the cut.
+		maxBuffer: 64 * 1024 * 1024,
+	});
+
+	if (error !== undefined) {
+		throw error;
+	}
+
+	return stdout
 		.split("\n")
 		.filter((line) => line.includes(`${root}/`))
 		.map((line) => {
@@ -261,6 +278,7 @@ const runningFrom = (root: string) =>
 
 			return { pid: Number(pid), command };
 		});
+};
 
 /** How long what Codex had just started, such as git, has to end by itself. */
 const GRACE_MS = 5000;
@@ -314,7 +332,7 @@ const windows = (home: string): NodeJS.ProcessEnv => ({
 /** The environment Codex runs in: nothing of the test's own but its PATH, and no way out of this machine. */
 const closed = (home: string): NodeJS.ProcessEnv => ({
 	...(isWindows ? windows(home) : { TMPDIR: home }),
-	PATH: process.env["PATH"],
+	PATH: [programs, process.env["PATH"]].join(delimiter),
 	HOME: home,
 	CODEX_HOME: join(home, ".codex"),
 	HTTP_PROXY: SHUT,
