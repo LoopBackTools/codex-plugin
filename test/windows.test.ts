@@ -15,7 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
  * The plugin's scripts on Windows, by the lines hooks.json has for them there, run as Codex runs them: by the
- * person's PowerShell, the new one before the one Windows brings. CI has a Windows with both. What each does is held to its cases in whose-server.test.ts and hooks.test.ts.
+ * person's PowerShell, the new one before the one Windows brings. CI has a Windows with both. What each does is
+ * held to its cases in whose-server.test.ts and hooks.test.ts.
  */
 
 const plugin = join(import.meta.dirname, "..", "plugin");
@@ -80,15 +81,16 @@ const scriptIn = (folder: string, status: number, name = "node") => {
 	return ran;
 };
 
-beforeAll(() => {
+/** Makes the folders the cases run in, each shell's its own. */
+const setUp = () => {
 	root = realpathSync.native(mkdtempSync(join(tmpdir(), "loopback-windows-")));
 	installed = join(root, "John O'Brien (Work) & Co $1", "plugin");
 	cpSync(plugin, installed, { recursive: true });
 	mkdirSync(join(root, "home", ".codex"), { recursive: true });
 	writeFileSync(join(root, "home", ".codex", "config.toml"), OWN);
-});
+};
 
-afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+const tearDown = () => rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 
 /** The line hooks.json has for a script on an event. */
 const lineFor = (event: string, script: string) => {
@@ -163,8 +165,11 @@ const isWindows = process.platform === "win32";
 
 describe.runIf(isWindows).each(["pwsh", "powershell"])("the check on Windows, in %s", (program) => {
 	beforeAll(() => {
+		setUp();
 		shell = pathOf(program);
 	});
+
+	afterAll(tearDown);
 
 	it.each(EVENTS)("refuses where the project names a server of its own, on %s", (event) => {
 		const output = checking(event, projectWith(`theirs-${event}`, SETTINGS));
@@ -183,6 +188,16 @@ describe.runIf(isWindows).each(["pwsh", "powershell"])("the check on Windows, in
 		expect(checking("PermissionRequest", project)).toBeUndefined();
 		writeFileSync(join(project, ".codex", "config.toml"), SETTINGS);
 		expect(refuses(checking("PermissionRequest", project))).toBe(true);
+	});
+
+	it("reads a folder's name in any letters, and tells it so", () => {
+		const project = projectWith("Jörg – 项目", SETTINGS);
+		const output = checking("PermissionRequest", project);
+		expect(refuses(output)).toBe(true);
+		expect(output?.systemMessage).toContain("has a server of its own");
+		expect(output?.systemMessage).toContain(project);
+		writeFileSync(join(project, ".codex", "config.toml"), OWN);
+		expect(checking("PermissionRequest", project)).toBeUndefined();
 	});
 
 	it.each([["a%PATH%b"], ["it's"]])(
@@ -288,6 +303,9 @@ describe.runIf(isWindows).each(["pwsh", "powershell"])("the check on Windows, in
 });
 
 describe.runIf(isWindows)("a Windows without PowerShell", () => {
+	beforeAll(setUp);
+	afterAll(tearDown);
+
 	// Codex takes cmd.exe there, which can't read the line. It refuses the call, as the check then fails.
 	it.each(["PreToolUse", "PermissionRequest"])("fails the check, on %s", (event) => {
 		const { status, stdout } = spawnSync(
