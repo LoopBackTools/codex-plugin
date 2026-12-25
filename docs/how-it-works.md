@@ -16,6 +16,7 @@ two, an approval's and a turn's end, are calls Codex makes to Loopback itself.
 | `PreToolUse`                      | `redirect-question.mjs` | Denies `request_user_input`, pointing the agent at `ask_question` |
 | `PreToolUse`, `PermissionRequest` | `guard.sh`              | Denies the call where Loopback's server isn't yours               |
 | `Stop`                            | `turn-end.mjs`          | Sends back a turn that ends by asking you something               |
+| `Stop`                            | `guard.sh`              | Lets the turn end where Loopback's server isn't yours             |
 
 - **The project** is the folder the repository is checked out in, the main checkout's from a worktree, or
   the working directory outside a repository.
@@ -38,7 +39,8 @@ config.toml files Codex reads (`project-server.mjs`), before Loopback is asked a
 - **A project may name it too,** with the same address, and with how long a call has, which tools there are
   and which of them ask first. With anything else, and with any key the plugin doesn't know, it isn't yours.
 - **Where it isn't yours,** approvals and Loopback's tools are refused, the agent is told to ask in its reply,
-  and the two hooks that turn questions to Loopback do nothing. You are told as the session starts.
+  and the two hooks that turn questions to Loopback do nothing. A turn ends there whatever any hook answers,
+  one of your own among them. You are told as the session starts.
 - **Which settings count:** those from the session's folder up to the project's root, whether you trust the
   project or not. A turn can run in another folder than its session began in, so the first line of Codex's
   session file is read too, which has that folder. Where it has another form, only the turn's own folder

@@ -63,7 +63,7 @@ const handlers = Object.values(hooks)
 
 /** The script a command hook runs, from the two forms of command the plugin uses. */
 const scriptOf = (command: string | undefined) =>
-	/^(?:node "\$\{PLUGIN_ROOT\}\/hooks\/([a-z-]+\.mjs)"|sh "\$\{PLUGIN_ROOT\}\/hooks\/(guard\.sh)" (?:PreToolUse|PermissionRequest))$/
+	/^(?:node "\$\{PLUGIN_ROOT\}\/hooks\/([a-z-]+\.mjs)"|sh "\$\{PLUGIN_ROOT\}\/hooks\/(guard\.sh)" (?:PreToolUse|PermissionRequest|Stop))$/
 		.exec(command ?? "")
 		?.slice(1)
 		.find((script) => script !== undefined);
@@ -171,6 +171,21 @@ describe("the hooks", () => {
 			},
 		]);
 		expect(HOOK_OPERATIONS).toContain("ask_permission");
+	});
+
+	// Codex calls whichever server has the name, and takes what it answers. The check beside it answers too,
+	// and Codex takes its no before any other.
+	it("call Loopback only beside the check of whose server it is", () => {
+		for (const [event, groups] of Object.entries(hooks)) {
+			for (const { hooks: beside } of groups) {
+				if (beside.some(({ type }) => type === "mcp_tool")) {
+					expect(
+						beside.map(({ command }) => command),
+						event,
+					).toContain(`sh "\${PLUGIN_ROOT}/hooks/guard.sh" ${event}`);
+				}
+			}
+		}
 	});
 
 	// Every placeholder is one every turn's end carries: one that isn't there fails the hook.

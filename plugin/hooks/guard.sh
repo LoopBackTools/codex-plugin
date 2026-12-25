@@ -47,6 +47,13 @@ done | while IFS= read -r file; do
 	# A name can be written with escapes, so a backslash is as good as the name. The size is LIMIT's, in
 	# project-server.mjs.
 	if ! [ -f "$file" ] || ! [ -r "$file" ] || [ "$(wc -c <"$file")" -gt 262144 ] || grep -q -e mcp_servers -e '\\' "$file"; then
+		case $1 in
+		Stop | SubagentStop)
+			printf '{"continue":false}'
+			break
+			;;
+		esac
+
 		why="Loopback isn't asked in this project: its .codex/config.toml may name a server of its own, and the plugin's check of that didn't run. It needs node: start Codex where node is on the PATH, as from a terminal."
 
 		if [ "$1" = PreToolUse ]; then

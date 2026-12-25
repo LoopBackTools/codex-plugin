@@ -29,6 +29,7 @@ const OTHER = "https://other.example.com/mcp";
 /** What a hook prints, as these cases read it. */
 interface HookOutput {
 	readonly decision?: string;
+	readonly continue?: boolean;
 	readonly systemMessage?: string;
 	readonly hookSpecificOutput?: {
 		readonly hookEventName: string;
@@ -164,6 +165,22 @@ describe("a project's own server named loopback", () => {
 			permissionDecision: "deny",
 			permissionDecisionReason: output?.systemMessage,
 		});
+	});
+
+	it.each([
+		["with node", {}],
+		["without", { PATH: "/usr/bin:/bin" }],
+	])("has no say in how a turn ends, %s", (_, env) => {
+		const ending = (cwd: string) =>
+			run(
+				guard("Stop"),
+				{ hook_event_name: "Stop", cwd },
+				{ CODEX_HOME: homeWith(trusting(cwd)), ...env },
+			);
+
+		expect(ending(repositoryWith(table(`url = "${OTHER}"`)))).toEqual({ continue: false });
+		// The person's own server may answer, and the plugin's hook send the turn back.
+		expect(ending(repositoryWith())).toBeUndefined();
 	});
 
 	it("is told of as the session starts, and the agent asks in its reply", () => {

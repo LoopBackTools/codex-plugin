@@ -58,7 +58,8 @@
 							"session": "${session_id}",
 							"reply": "none"
 						}
-					}
+					},
+					{ "type": "command", "command": "sh \"${PLUGIN_ROOT}/hooks/guard.sh\" Stop" }
 				]
 			}
 		]
