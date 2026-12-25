@@ -141,6 +141,7 @@ export const whyNot = ({ files, what }) => {
 	const why = {
 		another: `${settings} has a server of its own named loopback. Take it out of that file, then start a new session. If it is your team's own Loopback, add the same address to ${OWN_CONFIG} too.`,
 		hidden: `your server named loopback has an http_headers_helper, and Codex doesn't say whether ${settings} puts another in its place.`,
+		old: `${settings} may have a server of its own named loopback, and the \`codex\` on your PATH is too old to say. Update it to 0.148.0 or later, then start a new session.`,
 		unsaid: `the plugin couldn't ask Codex whether ${settings} has a server of its own named loopback. Make sure that \`codex\` is on your PATH and that \`codex mcp get loopback\` works in this project, then start a new session.`,
 	};
 

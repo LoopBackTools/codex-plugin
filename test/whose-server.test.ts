@@ -1,5 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -365,6 +374,21 @@ describe("where a project's settings are looked for", () => {
 		},
 	);
 
+	it("is the project too that the person's Codex folder and the plugin lie in", () => {
+		const project = repositoryWith(table(`url = "${OTHER}"`));
+		const home = join(project, "codex-home");
+		cpSync(homeWith(trusting(project)), home, { recursive: true });
+		cpSync(join(repository, "plugin"), join(home, "plugin"), { recursive: true });
+
+		const output = run(
+			["/bin/sh", join(home, "plugin", "hooks", "guard.sh"), "PermissionRequest"],
+			{ hook_event_name: "PermissionRequest", cwd: project },
+			{ CODEX_HOME: home },
+		);
+
+		expect(output?.hookSpecificOutput?.decision?.message).toContain("has a server of its own");
+	});
+
 	it("isn't Codex's own folder, where the person's home is a repository", () => {
 		const home = repositoryWith();
 		const own = join(home, ".codex");
@@ -439,6 +463,57 @@ describe("without `codex` on the PATH", () => {
 		expect(refused?.message).toContain("`codex` is on your PATH");
 	});
 
+	it.each([
+		[
+			// What 0.147.0 prints of a server with an address: all of it but the helper.
+			"with an address",
+			table(`url = "${OWN}"`),
+			{
+				name: "loopback",
+				enabled: true,
+				disabled_reason: null,
+				transport: {
+					type: "streamable_http",
+					url: OWN,
+					bearer_token_env_var: null,
+					http_headers: null,
+					env_http_headers: null,
+				},
+			},
+		],
+		[
+			// What 0.77.0 prints of one that is a program.
+			"that is a program",
+			table('command = "my-loopback"'),
+			{
+				name: "loopback",
+				enabled: true,
+				transport: {
+					type: "stdio",
+					command: "my-loopback",
+					args: [],
+					env: null,
+					env_vars: [],
+					cwd: null,
+				},
+			},
+		],
+	])(
+		"refuses with a `codex` too old to say all of a server %s, and says which to update to",
+		(_, own, answer) => {
+			const old = mkdtempSync(join(root, "old-codex-"));
+			writeFileSync(join(old, "codex"), `#!/bin/sh\necho '${JSON.stringify(answer)}'\n`);
+			chmodSync(join(old, "codex"), 0o755);
+
+			const env = { PATH: [old, withoutCodex()].join(delimiter) };
+			const project = repositoryWith(table(`url = "${OTHER}"`));
+			const refused = approving(project, homeWith("", own), {}, env);
+			expect(refused?.behavior).toBe("deny");
+			expect(refused?.message).toContain("Update it to 0.148.0 or later");
+			expect(approving(repositoryWith(), homeWith("", own), {}, env)).toBeUndefined();
+		},
+	);
+
 	it("asks for none where nothing can name a server", () => {
 		const home = repositoryWith();
 		settingsIn(home, table(`url = "${OWN}"`));
@@ -470,7 +545,7 @@ describe("without node, or with a check that fails", () => {
 		["with an event it can't read", "{", {}],
 	])("refuses, and says what is missing: %s", (_, input, env) => {
 		const approval = refusing("PermissionRequest", input, env);
-		expect(approval.systemMessage).toContain("needs node");
+		expect(approval.systemMessage).toContain("needs Node.js 22");
 		expect(approval.hookSpecificOutput).toEqual({
 			hookEventName: "PermissionRequest",
 			decision: { behavior: "deny", message: approval.systemMessage },

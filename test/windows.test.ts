@@ -65,6 +65,9 @@ const projectWith = (name: string, config?: string) => {
 	return project;
 };
 
+/** A folder as another computer would name it. */
+const shared = (project: string) => `${String.raw`\\localhost`}\\${project.replace(":", "$")}`;
+
 /** A script of this name in a folder, which leaves a file as it runs and ends with `status`. Returns that file. */
 const scriptIn = (folder: string, status: number, name = "node") => {
 	const ran = join(folder, `${name}-ran.txt`);
@@ -176,6 +179,13 @@ describe.runIf(process.platform === "win32")("the check on Windows", { timeout: 
 		},
 	);
 
+	it("refuses in a folder on another computer", () => {
+		const output = checking("PermissionRequest", shared(projectWith("shared", SETTINGS)));
+		expect(refuses(output)).toBe(true);
+		expect(output?.systemMessage).toContain("couldn't ask Codex");
+		expect(checking("PermissionRequest", shared(projectWith("shared-plain")))).toBeUndefined();
+	});
+
 	it("asks the codex on the PATH, whatever the project holds", () => {
 		const project = projectWith("holds-codex", SETTINGS);
 		const ran = scriptIn(project, 0, "codex");
@@ -196,7 +206,7 @@ describe.runIf(process.platform === "win32")("the check on Windows", { timeout: 
 
 		// A turn's end only ends.
 		expect(output?.systemMessage ?? "nothing").toContain(
-			event === "Stop" ? "nothing" : "Install Node.js from https://nodejs.org",
+			event === "Stop" ? "nothing" : "Install it from https://nodejs.org",
 		);
 	});
 

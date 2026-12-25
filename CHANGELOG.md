@@ -8,8 +8,8 @@ when it asks.
 - Until you trust them, the hooks don't run, and approvals stay in the terminal.
 - Where the plugin can't make sure of Loopback's server, approvals are refused, and you're told why.
 - If a project's settings name your team's own Loopback, add the same address to your `~/.codex/config.toml`.
-- The hooks need `node` on your `PATH`, and `codex` in projects with settings of their own. Approvals are refused
-  without them.
+- The hooks need Node.js 22 or later on your `PATH`, and Codex 0.148.0 or later in projects with settings of
+  their own. Approvals are refused without them.
 
 ## 0.1.0 (2026-12-03)
 

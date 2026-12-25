@@ -34,7 +34,7 @@ two, an approval's and a turn's end, are calls Codex makes to Loopback itself.
 
 Codex tells a hook a server's name, and not who set it up. So before Loopback is asked anything, the plugin
 asks Codex which server it takes (`project-server.mjs`): `codex mcp get loopback --json`, once in the session's
-folder and once in the plugin's own, which no project's settings reach. Both have to name the same one.
+folder and once at the top of the disk, where no project's settings reach. Both have to name the same one.
 
 - **Yours** is the plugin's, or the one named `loopback` in your own config.toml.
 - **A project may name it too,** as long as its address and what it is sent stay the same.
@@ -46,7 +46,8 @@ folder and once in the plugin's own, which no project's settings reach. Both hav
 - **Whether you trust the project or not** makes no difference: Codex is asked as if you did. Trust can be given
   as Codex is started, where the plugin can't see it.
 - **Codex has to answer.** Where `codex` isn't on the `PATH`, can't read the settings, or takes more than 20
-  seconds, it counts as not yours.
+  seconds, it counts as not yours. So it does where settings lie at the top of the disk itself, and with a Codex
+  before 0.148.0, which doesn't say that a server has a helper for its headers.
 - **A helper for headers** (`http_headers_helper`) is one thing Codex says only that it is there. In a project with
   settings of its own, a server with one counts as not yours.
 - **The folder the session began in** counts, as a turn can run in another. The first line of Codex's session file

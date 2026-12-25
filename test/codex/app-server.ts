@@ -218,6 +218,8 @@ export interface Approval {
 	readonly held: ReadonlyArray<Held>;
 	/** Whether the command ran. */
 	readonly ran: () => boolean;
+	/** What the approval's hooks told the person at the terminal, in order. */
+	readonly told: ReadonlyArray<string>;
 	/** Every request the model was sent, in order. */
 	readonly requests: ReadonlyArray<string>;
 	/** What the person at the terminal answers Loopback's box with. */
@@ -246,7 +248,11 @@ interface AppMessage {
 	readonly result?: AppResult;
 	readonly error?: JsonObject;
 	readonly params?: {
-		readonly run?: { readonly eventName: string; readonly status: string };
+		readonly run?: {
+			readonly eventName: string;
+			readonly status: string;
+			readonly entries: ReadonlyArray<{ readonly text: string }>;
+		};
 		readonly requestId?: number | string;
 	};
 }
@@ -365,6 +371,7 @@ interface Thread {
 const startThread = async ({
 	loopbackServer,
 	otherServer,
+	also,
 	stepsIn,
 	requests,
 	heard,
@@ -372,6 +379,8 @@ const startThread = async ({
 	readonly loopbackServer: Server;
 	/** One the project's own settings name loopback, in place of the person's. */
 	readonly otherServer?: Server | undefined;
+	/** What the person's environment has besides, or in place of the test's. */
+	readonly also?: ((root: string) => NodeJS.ProcessEnv) | undefined;
 	readonly stepsIn: (root: string) => ReadonlyArray<Step>;
 	readonly requests: Array<string>;
 	readonly heard: (message: AppMessage) => void;
@@ -394,7 +403,7 @@ const startThread = async ({
 	writeFileSync(configPath, [...asking.top, config, ...asking.tables, ...trusting, ""].join("\n"));
 	await trust(env, project, configPath);
 
-	const { stop, send, ask } = appServer(env, project, heard);
+	const { stop, send, ask } = appServer({ ...env, ...also?.(root) }, project, heard);
 	await ask("initialize", HELLO);
 	send({ method: "initialized" });
 
@@ -465,10 +474,12 @@ const markerIn = (root: string) => join(root, "ran");
 export const startApproval = async (
 	/** What the project's own server named loopback was asked to hold, where it has one. */
 	heldByOther?: Array<Held>,
+	also?: (root: string) => NodeJS.ProcessEnv,
 ): Promise<Approval> => {
 	const seen: Array<Seen> = [];
 	const held: Array<Held> = [];
 	const requests: Array<string> = [];
+	const told: Array<string> = [];
 	const see = (what: Seen) => void seen.push(what);
 
 	const boxes: Array<number | string> = [];
@@ -477,6 +488,7 @@ export const startApproval = async (
 	const { root, send, start, close } = await startThread({
 		loopbackServer: holding(see, held),
 		otherServer: heldByOther === undefined ? undefined : holding(see, heldByOther),
+		also,
 		stepsIn: (folder) => [
 			{
 				call: "exec_command",
@@ -502,6 +514,7 @@ export const startApproval = async (
 				see("box gone");
 			} else if (method === "hook/completed" && params?.run?.eventName === "permissionRequest") {
 				see(`hook ${params.run.status}`);
+				told.push(...params.run.entries.map(({ text }) => text));
 			} else if (method === "turn/completed") {
 				see("turn ended");
 			}
@@ -514,6 +527,7 @@ export const startApproval = async (
 		seen,
 		held,
 		requests,
+		told,
 		ran: () => existsSync(markerIn(root)),
 		answerBox: (action) => {
 			send({

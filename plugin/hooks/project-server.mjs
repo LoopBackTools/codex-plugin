@@ -6,18 +6,21 @@
 import { exec, execFile } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, parse, resolve } from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
 
 /**
  * @typedef {object} Found
  * @property {ReadonlyArray<string>} files The settings that may name the server.
- * @property {"another" | "hidden" | "unsaid"} what Another server than the person's, or one Codex shows only
- *   part of, or no word from Codex on which it is.
+ * @property {"another" | "hidden" | "old" | "unsaid"} what Another server than the person's, or one Codex shows
+ *   only part of, or a Codex too old to say which it is, or no word from Codex on it.
  */
 
-/** How long Codex has to answer, in milliseconds. */
+/** How long Codex has to answer, in milliseconds. It gives a hook ten minutes, and the person waits meanwhile. */
 const ANSWER_MS = 20_000;
+
+/** What ends it after that: one that hangs may not listen to less. @type {"SIGKILL"} */
+const SURELY = "SIGKILL";
 
 /** The folder Codex keeps the person's settings in. */
 const CODEX_HOME = process.env["CODEX_HOME"] || join(homedir(), ".codex");
@@ -25,8 +28,11 @@ const CODEX_HOME = process.env["CODEX_HOME"] || join(homedir(), ".codex");
 /** The person's own config.toml. */
 export const OWN_CONFIG = join(CODEX_HOME, "config.toml");
 
-/** The plugin's own folder, which is in no project. */
-const OUTSIDE = import.meta.dirname;
+/** The top of a disk. No project's settings reach there but those that lie there themselves. */
+const OUTSIDE = parse(process.execPath).root;
+
+/** What Codex is before 0.148.0, as it doesn't say all of a server that is compared here. */
+const TOO_OLD = new Error("Codex is too old to say.");
 
 /** @param {string} path */
 const real = (path) => {
@@ -77,13 +83,14 @@ const withSettings = (folders) =>
 
 /**
  * What Codex prints of the server named loopback in a folder. On Windows it may be a `codex.cmd`, which only
- * a shell runs: there a folder's name that means something to the shell is refused.
+ * a shell runs: there a folder's name that means something to the shell is refused, and so is one on another
+ * computer.
  *
  * @param {string} folder
  * @param {ReadonlyArray<string>} trusted
  */
 const asked = (folder, trusted) => {
-	const options = { cwd: folder, timeout: ANSWER_MS };
+	const options = { cwd: folder, timeout: ANSWER_MS, killSignal: SURELY };
 
 	if (process.platform !== "win32") {
 		const projects = trusted.map((path) => `${JSON.stringify(path)}={trust_level="trusted"}`);
@@ -95,7 +102,7 @@ const asked = (folder, trusted) => {
 		);
 	}
 
-	if (trusted.some((path) => /['"%\r\n]/.test(path))) {
+	if (trusted.some((path) => /^\\\\|['"%\r\n]/.test(path))) {
 		throw new Error("A folder's name can't be given to Codex.");
 	}
 
@@ -120,10 +127,19 @@ const asked = (folder, trusted) => {
  * @returns {Promise<Readonly<Record<string, unknown>>>}
  */
 const serverIn = async (folder, trusted) => {
-	const { transport } = JSON.parse((await asked(folder, trusted)).stdout);
+	const answer = JSON.parse((await asked(folder, trusted)).stdout);
+	const { transport } = answer;
 
 	if (!transport?.type) {
 		throw new Error("Codex named no server.");
+	}
+
+	// The first is printed from 0.85.0 on for every server, the second from 0.148.0 on for one with an address.
+	if (
+		!("disabled_reason" in answer) ||
+		(transport.type === "streamable_http" && !("http_headers_helper" in transport))
+	) {
+		throw TOO_OLD;
 	}
 
 	return transport;
@@ -152,6 +168,11 @@ export const foreignServer = async (folders) => {
 		return undefined;
 	}
 
+	// With settings there too, no folder is left that shows the person's own server.
+	if (withSettings([OUTSIDE]).length > 0) {
+		return { files, what: "unsaid" };
+	}
+
 	try {
 		const [theirs, ...here] = await Promise.all([
 			serverIn(OUTSIDE, []),
@@ -168,7 +189,7 @@ export const foreignServer = async (folders) => {
 		return here.some((server) => server["http_headers_helper"])
 			? { files, what: "hidden" }
 			: undefined;
-	} catch {
-		return { files, what: "unsaid" };
+	} catch (error) {
+		return { files, what: error === TOO_OLD ? "old" : "unsaid" };
 	}
 };
