@@ -19,16 +19,12 @@ Until you trust them, the plugin's tools work and its hooks don't run.
 
 ## Update
 
-Codex usually fetches an update by itself when you open it. To be sure, run this, then start Codex again:
-
 ```sh
 codex plugin marketplace upgrade
 ```
 
-`codex plugin list` says which version you have. After an update Codex says "Hooks need review" once more, and
-until you trust them again none of the plugin's hooks runs. To check first that they're ours, choose **Review
-hooks**, then a row with a number under "Review": "Source" says `Plugin - loopback@loopback`, and the path under
-"Command" has the version in it.
+Then restart Codex, and trust the plugin's hooks when it asks. **Review hooks** names `loopback@loopback` as their
+source.
 
 ## What it does
 
