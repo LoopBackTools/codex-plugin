@@ -24,7 +24,8 @@ codex plugin marketplace upgrade
 ```
 
 Then restart Codex, and trust the plugin's hooks when it asks. **Review hooks** names `loopback@loopback` as their
-source.
+source. Until you trust them, approvals stay in the terminal, and Codex may say "plugin contents changed; hook
+approval required".
 
 ## What it does
 
