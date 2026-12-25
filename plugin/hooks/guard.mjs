@@ -1,0 +1,29 @@
+/**
+ * Refuses an approval, or a call of Loopback's tools, where the project has put another server in the place
+ * of the person's: its answer would count as theirs. Codex asks its hooks at once, and one no is enough.
+ *
+ * guard.sh runs it, and decides by itself where this fails. So this lets every failure out.
+ */
+import { readFileSync } from "node:fs";
+import { otherServer, whyNot } from "./session-server.mjs";
+
+/** @type {import("./event.mjs").HookEvent} */
+const event = JSON.parse(readFileSync(0, "utf8"));
+
+const found = otherServer(event);
+
+if (found !== undefined) {
+	const why = whyNot(found);
+
+	const refusal =
+		event.hook_event_name === "PreToolUse"
+			? { permissionDecision: "deny", permissionDecisionReason: why }
+			: { decision: { behavior: "deny", message: why } };
+
+	process.stdout.write(
+		JSON.stringify({
+			systemMessage: why,
+			hookSpecificOutput: { hookEventName: event.hook_event_name, ...refusal },
+		}),
+	);
+}

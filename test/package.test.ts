@@ -61,9 +61,12 @@ const handlers = Object.values(hooks)
 	.flat()
 	.flatMap((entry) => entry.hooks);
 
-/** The script a command hook runs, from the one form of command the plugin uses. */
+/** The script a command hook runs, from the two forms of command the plugin uses. */
 const scriptOf = (command: string | undefined) =>
-	/^node "\$\{PLUGIN_ROOT\}\/hooks\/([a-z-]+\.mjs)"$/.exec(command ?? "")?.[1];
+	/^(?:node "\$\{PLUGIN_ROOT\}\/hooks\/([a-z-]+\.mjs)"|sh "\$\{PLUGIN_ROOT\}\/hooks\/(guard\.sh)" (?:PreToolUse|PermissionRequest))$/
+		.exec(command ?? "")
+		?.slice(1)
+		.find((script) => script !== undefined);
 
 /** The hooks that run a script: all but those that call Loopback themselves. */
 const commands = handlers.filter(({ type }) => type !== "mcp_tool");
@@ -125,11 +128,14 @@ describe("Loopback's MCP server", () => {
 describe("the hooks", () => {
 	it("run on these events alone", () => {
 		expect(Object.keys(hooks)).toEqual(["SessionStart", "PreToolUse", "PermissionRequest", "Stop"]);
-		expect(hooks["PreToolUse"]?.map(({ matcher }) => matcher)).toEqual(["^request_user_input$"]);
+		expect(hooks["PreToolUse"]?.map(({ matcher }) => matcher)).toEqual([
+			"^request_user_input$",
+			"^mcp__loopback__",
+		]);
 	});
 
 	// A placeholder the event doesn't carry fails the hook, so commands name only the plugin's folder.
-	it("each run a script the plugin has, with node, but for those that call Loopback", () => {
+	it("each run a script the plugin has, but for those that call Loopback", () => {
 		expect(commands).not.toEqual([]);
 
 		for (const { type, command } of commands) {
@@ -160,6 +166,7 @@ describe("the hooks", () => {
 							cwd: "${cwd}",
 						},
 					},
+					{ type: "command", command: 'sh "${PLUGIN_ROOT}/hooks/guard.sh" PermissionRequest' },
 				],
 			},
 		]);
@@ -184,9 +191,9 @@ describe("the hooks", () => {
 
 	it("are all that the folder holds, with what they import", () => {
 		const run = new Set(commands.map(({ command }) => scriptOf(command)));
-		const held = readdirSync(join(pluginFolder, "hooks")).filter((name) => name.endsWith(".mjs"));
+		const held = readdirSync(join(pluginFolder, "hooks")).filter((name) => name !== "hooks.json");
 		const sources = held.map((name) => text("plugin", "hooks", name)).join("\n");
-		const unused = held.filter((name) => !run.has(name) && !sources.includes(`"./${name}"`));
+		const unused = held.filter((name) => !run.has(name) && !sources.includes(`/${name}"`));
 		expect(unused).toEqual([]);
 	});
 });

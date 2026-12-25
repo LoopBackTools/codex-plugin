@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 
 /**
  * @typedef {object} HookEvent
+ * @property {string} [hook_event_name]
+ * @property {string} [session_id]
+ * @property {string} [source] What began a session, on `SessionStart`.
  * @property {string} [cwd]
  * @property {boolean} [stop_hook_active]
  * @property {string | null} [last_assistant_message]

@@ -65,6 +65,11 @@ need a deployment on Loopback 0.8.6 or later.
 If a server named `loopback` is left from before you installed the plugin, the plugin tells you as a
 session starts, and how to remove it.
 
+A project can name the server too, in its own `.codex/config.toml`. The plugin goes along with that where
+the address is the one you'd have without it. Otherwise Loopback isn't asked in that project: the plugin tells
+you so as the session starts, the agent asks in its reply, and what needs your approval isn't run. If it's
+your team's own Loopback, add the same address to your `~/.codex/config.toml`.
+
 ## Remove it
 
 ```sh
@@ -75,7 +80,8 @@ codex plugin remove loopback@loopback
 ## Requirements
 
 - Codex. It is tested with the Codex CLI 0.173.0, on macOS.
-- `node` on your `PATH`, for the hooks. `git` too, to name a project by its repository.
+- `node` on your `PATH`, for the hooks. `git` too, to name a project by its repository. Without `node`, the
+  plugin refuses approvals in a project whose own settings may name an MCP server.
 - A Loopback account.
 
 MIT licensed.

@@ -1,16 +1,15 @@
 /**
  * Sends back, once, a turn that ends by asking the person in the conversation, so the agent asks it
- * through Loopback. A turn with a plan in it is left alone: Codex puts the plan to the person itself.
+ * through Loopback. A turn with a plan in it is left alone: Codex puts the plan to the person itself. So is
+ * every turn where Loopback's server isn't the person's.
  */
 import { asks } from "./asking.mjs";
 import { readEvent } from "./event.mjs";
 import { lastMessage } from "./session-file.mjs";
+import { otherServer } from "./session-server.mjs";
 
-const {
-	stop_hook_active: sentBack,
-	last_assistant_message: message,
-	transcript_path: path,
-} = readEvent();
+const event = readEvent();
+const { stop_hook_active: sentBack, last_assistant_message: message, transcript_path: path } = event;
 
 /**
  * Whether the message is all the agent said. In plan mode Codex takes the plan out of it, and only its
@@ -25,7 +24,14 @@ const isWhole = () => lastMessage(path) === message;
 const plans = (text) => /^\s*<proposed_plan>/m.test(text);
 
 // Only a turn Codex says wasn't sent back is, so it can't go round.
-if (sentBack === false && message && !plans(message) && asks(message) && isWhole()) {
+if (
+	sentBack === false &&
+	message &&
+	!plans(message) &&
+	asks(message) &&
+	isWhole() &&
+	otherServer(event) === undefined
+) {
 	process.stdout.write(
 		JSON.stringify({
 			decision: "block",

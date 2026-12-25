@@ -5,15 +5,17 @@ checking what it does. To install and use it, the [plugin README](../plugin/READ
 
 ## The hooks
 
-Three are scripts Codex runs with `node`, with nothing installed. Each reads one event on stdin and prints
-JSON, or nothing to leave things as they are. None of the three sends anything anywhere. The other
+Four are scripts, with nothing installed: three Codex runs with `node`, and `guard.sh`, which runs
+`guard.mjs` with it. Each reads one event on stdin and prints JSON, or nothing to leave things as they are.
+None of them sends anything anywhere. The other
 two, an approval's and a turn's end, are calls Codex makes to Loopback itself.
 
-| Event          | Script                  | Does                                                              |
-| -------------- | ----------------------- | ----------------------------------------------------------------- |
-| `SessionStart` | `session-start.mjs`     | Tells the agent you answer from Loopback, and the project's name  |
-| `PreToolUse`   | `redirect-question.mjs` | Denies `request_user_input`, pointing the agent at `ask_question` |
-| `Stop`         | `turn-end.mjs`          | Sends back a turn that ends by asking you something               |
+| Event                             | Script                  | Does                                                              |
+| --------------------------------- | ----------------------- | ----------------------------------------------------------------- |
+| `SessionStart`                    | `session-start.mjs`     | Tells the agent you answer from Loopback, and the project's name  |
+| `PreToolUse`                      | `redirect-question.mjs` | Denies `request_user_input`, pointing the agent at `ask_question` |
+| `PreToolUse`, `PermissionRequest` | `guard.sh`              | Denies the call where Loopback's server isn't yours               |
+| `Stop`                            | `turn-end.mjs`          | Sends back a turn that ends by asking you something               |
 
 - **The project** is the folder the repository is checked out in, the main checkout's from a worktree, or
   the working directory outside a repository.
@@ -26,6 +28,27 @@ two, an approval's and a turn's end, are calls Codex makes to Loopback itself.
   (`session-file.mjs`). With no such file, or one of another form, the turn is left alone.
 - **Loopback not connected.** Each hook's words tell the agent to ask in its reply when it has no Loopback
   tools.
+
+## Whose server it is
+
+Codex tells a hook a server's name, and not who set it up. So the plugin reads that itself, from the
+config.toml files Codex reads (`project-server.mjs`), before Loopback is asked anything.
+
+- **Yours** is the plugin's, or the one named `loopback` in your own config.toml.
+- **A project may name it too,** with the same address, and with how long a call has, which tools there are
+  and which of them ask first. With anything else, and with any key the plugin doesn't know, it isn't yours.
+- **Where it isn't yours,** approvals and Loopback's tools are refused, the agent is told to ask in its reply,
+  and the two hooks that turn questions to Loopback do nothing. You are told as the session starts.
+- **Which settings count:** those from the session's folder up to the project's root, whether you trust the
+  project or not. A turn can run in another folder than its session began in, so the first line of Codex's
+  session file is read too, which has that folder. Where it has another form, only the turn's own folder
+  counts, and you are told so as the session starts.
+- **What a session's first event finds is kept,** in the plugin's data folder, as Codex keeps a session's
+  servers too. Codex runs no hook before the first prompt, so settings that change until then aren't seen.
+- **TOML is read whole** (`toml.mjs`), with nothing installed. Settings that can't be read count as not yours,
+  and so do a project's of more than 256 KB: Codex waits only so long for a hook.
+- **Where `node` isn't there, or the check fails,** `guard.sh` refuses wherever the settings of
+  the folder, or of one above it, have `mcp_servers` or a backslash in them. Codex passes over a hook that fails, so it never may.
 
 ## Approvals
 
@@ -58,6 +81,8 @@ fails while they differ. The tools that are another plugin's hooks' own are neve
 ## The tests
 
 - `test/hooks.test.ts` runs each hook as Codex does, in real repositories.
+- `test/toml.test.ts` holds the reading of TOML, and `test/whose-server.test.ts` whose server it is. For what a
+  project can write, `codex mcp get` is the judge: the plugin has to say of each the same as Codex.
 - `test/package.test.ts` checks the marketplace, the manifest, the server and the hooks' config.
 - `test/codex` runs a real Codex, at the version package.json names, with the plugin installed into a home
   of its own. The approvals' tests drive its app server, so the keys in the terminal are checked by hand
