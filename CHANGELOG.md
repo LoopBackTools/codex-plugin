@@ -5,6 +5,8 @@
 This is a security update. Run `codex plugin marketplace upgrade`, restart Codex, and trust the plugin's hooks
 when it asks.
 
+- On Windows, turn the plugin off until the next version, as this one isn't tested there:
+  `codex plugin remove loopback@loopback`.
 - Until you trust them, the hooks don't run, and approvals stay in the terminal.
 - Where the plugin can't make sure of Loopback's server, approvals are refused, and you're told why.
 - If a project's settings name your team's own Loopback, add the same address to your `~/.codex/config.toml`.

@@ -88,8 +88,8 @@ codex plugin remove loopback@loopback
 
 ## Requirements
 
-- Codex. It is tested with the Codex CLI 0.173.0, on macOS. On Windows only the check of whose server it asks is
-  tested.
+- Codex. It is tested with the Codex CLI 0.173.0, on macOS. This version isn't tested on Windows. Turn the
+  plugin off there until the next one: `codex plugin remove loopback@loopback`.
 - Node.js 22 or later, as `node` on your `PATH`, for the hooks. Without it, the plugin refuses approvals.
 - Codex 0.148.0 or later, as `codex` on your `PATH`, in projects with a `.codex/config.toml` of their own: the
   plugin asks it whose server Loopback's is there.
