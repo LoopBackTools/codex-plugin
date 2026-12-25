@@ -15,8 +15,20 @@ The last line signs you in to Loopback, in your browser. On a machine with no br
 `--no-browser`: Codex prints the address to open.
 
 Then start Codex. It says "Hooks need review": choose **Trust all and continue**, or review them first.
-Until you trust them, the plugin's tools work and its hooks don't run. Codex asks again whenever an
-update changes a hook.
+Until you trust them, the plugin's tools work and its hooks don't run.
+
+## Update
+
+Codex usually fetches an update by itself when you open it. To be sure, run this, then start Codex again:
+
+```sh
+codex plugin marketplace upgrade
+```
+
+`codex plugin list` says which version you have. After an update Codex says "Hooks need review" once more, and
+until you trust them again none of the plugin's hooks runs. To check first that they're ours, choose **Review
+hooks**, then a row with a number under "Review": "Source" says `Plugin - loopback@loopback`, and the path under
+"Command" has the version in it.
 
 ## What it does
 
@@ -79,9 +91,11 @@ codex plugin remove loopback@loopback
 
 ## Requirements
 
-- Codex. It is tested with the Codex CLI 0.173.0, on macOS.
+- Codex. It is tested with the Codex CLI 0.173.0, on macOS. On Windows only the check of whose server it asks is
+  tested.
 - `node` on your `PATH`, for the hooks. `git` too, to name a project by its repository. Without `node`, the
-  plugin refuses approvals in a project whose own settings may name an MCP server.
+  plugin refuses approvals in a project whose own settings may name an MCP server, and on Windows in every
+  project.
 - A Loopback account.
 
 MIT licensed.
