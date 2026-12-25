@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	cpSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	realpathSync,
@@ -109,7 +110,7 @@ const run = (
 
 	const { status, stderr, stdout } = spawnSync(program, args, {
 		input: JSON.stringify(event),
-		cwd: event.cwd,
+		cwd: existsSync(event.cwd) ? event.cwd : root,
 		encoding: "utf8",
 		env: { ...process.env, PATH, ...env },
 	});
@@ -417,6 +418,18 @@ describe("a session", () => {
 		const home = homeWith(trusting(project));
 		expect(approving(folder("elsewhere"), home)).toBeUndefined();
 		expect(approving(folder("elsewhere"), home, { transcript_path: file })?.behavior).toBe("deny");
+	});
+
+	it("is refused in a folder that isn't there, and only for as long", () => {
+		const home = homeWith("");
+		const gone = join(root, "gone");
+		const more = { session_id: "gone-1" };
+		const env = { PLUGIN_DATA: folder("data-gone") };
+		expect(approving(gone, home, more, env)).toMatchObject({
+			behavior: "deny",
+			message: expect.stringContaining("couldn't ask Codex"),
+		});
+		expect(approving(repositoryWith(), home, more, env)).toBeUndefined();
 	});
 
 	it("is told once where the plugin can't read which folder it began in", () => {

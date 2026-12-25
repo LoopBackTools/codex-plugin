@@ -53,6 +53,8 @@ folder and once at the top of the disk, where no project's settings reach. Both 
 - **The folder the session began in** counts, as a turn can run in another. The first line of Codex's session file
   has it. Where that line has another form, only the turn's own folder counts, and you are told so as the session
   starts.
+- **A turn's folder that isn't there** counts as one Codex can't be asked about, so approvals are refused until a
+  turn runs in one that is.
 - **What a session's first event finds against a server is kept,** in the plugin's data folder, as Codex keeps a
   session's servers too. Codex runs no hook before the first prompt, so settings that change until then aren't seen.
 - **Where `node` isn't there, or the check fails,** `guard.sh` refuses every approval and every call of Loopback's
