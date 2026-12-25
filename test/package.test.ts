@@ -70,11 +70,11 @@ const scriptOf = (command: string | undefined) =>
 		?.slice(1)
 		.find((script) => script !== undefined);
 
-/** The line that runs the check on Windows, whose own shell wants its own slashes. */
-const onWindows = (event: string) => `"\${PLUGIN_ROOT}\\hooks\\guard.cmd" ${event}`;
+/** The line that runs the check on Windows, where Codex gives it to PowerShell. */
+const onWindows = (event: string) => String.raw`& "$env:PLUGIN_ROOT\hooks\guard.cmd" ${event}`;
 
 /** The line that runs one of the others there. */
-const runOnWindows = (script: string) => `"\${PLUGIN_ROOT}\\hooks\\run.cmd" ${script}`;
+const runOnWindows = (script: string) => String.raw`& "$env:PLUGIN_ROOT\hooks\run.cmd" ${script}`;
 
 /** The hooks that run a script: all but those that call Loopback themselves. */
 const commands = handlers.filter(({ type }) => type !== "mcp_tool");
@@ -215,7 +215,7 @@ describe("the hooks", () => {
 		);
 
 		for (const { commandWindows } of commands) {
-			expect(commandWindows).toMatch(/^"\$\{PLUGIN_ROOT\}\\hooks\\(?:guard|run)\.cmd" /);
+			expect(commandWindows).toMatch(/^& "\$env:PLUGIN_ROOT\\hooks\\(?:guard|run)\.cmd" /);
 		}
 	});
 

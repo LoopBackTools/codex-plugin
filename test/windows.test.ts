@@ -14,8 +14,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
- * The plugin's scripts on Windows, by the lines hooks.json has for them there, run as Codex runs them. CI
- * has a Windows for it. What each does is held to its cases in whose-server.test.ts and hooks.test.ts.
+ * The plugin's scripts on Windows, by the lines hooks.json has for them there, run as Codex runs them: by the
+ * person's PowerShell, the new one before the one Windows brings. CI has a Windows with both. What each does is held to its cases in whose-server.test.ts and hooks.test.ts.
  */
 
 const plugin = join(import.meta.dirname, "..", "plugin");
@@ -82,7 +82,7 @@ const scriptIn = (folder: string, status: number, name = "node") => {
 
 beforeAll(() => {
 	root = realpathSync.native(mkdtempSync(join(tmpdir(), "loopback-windows-")));
-	installed = join(root, "John (Work) & Co", "plugin");
+	installed = join(root, "John O'Brien (Work) & Co $1", "plugin");
 	cpSync(plugin, installed, { recursive: true });
 	mkdirSync(join(root, "home", ".codex"), { recursive: true });
 	writeFileSync(join(root, "home", ".codex", "config.toml"), OWN);
@@ -90,7 +90,7 @@ beforeAll(() => {
 
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 
-/** The line hooks.json has for a script on an event, with the plugin's folder in it. */
+/** The line hooks.json has for a script on an event. */
 const lineFor = (event: string, script: string) => {
 	// SAFETY: the plugin's own file, in the shape Codex reads.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own file, read as this shape; checking it would add a refusal.
@@ -103,38 +103,47 @@ const lineFor = (event: string, script: string) => {
 		>;
 	};
 
-	const line = hooks[event]
-		?.flatMap((group) => group.hooks.map(({ commandWindows }) => commandWindows))
-		.find((command) => command?.includes(script));
-
-	return (line ?? "").replaceAll("${PLUGIN_ROOT}", installed);
+	return (
+		hooks[event]
+			?.flatMap((group) => group.hooks.map(({ commandWindows }) => commandWindows))
+			.find((command) => command?.includes(script)) ?? ""
+	);
 };
+
+/** The whole path of a program on this computer's PATH, as Codex finds a shell. */
+const pathOf = (program: string) =>
+	spawnSync("where.exe", [program], { encoding: "utf8" }).stdout.split(/\r?\n/)[0] ?? "";
+
+/** The shell the cases run in. */
+let shell = "";
+
+/** What a line's process is given in a project: the event, and the plugin's folder by its name. */
+const given = (event: string, cwd: string, PATH: string) => ({
+	cwd,
+	encoding: "utf8" as const,
+	input: JSON.stringify({ hook_event_name: event, cwd }),
+	env: {
+		SystemRoot: process.env["SystemRoot"],
+		PATHEXT: process.env["PATHEXT"],
+		CODEX_HOME: join(root, "home", ".codex"),
+		USERPROFILE: join(root, "home"),
+		PLUGIN_ROOT: installed,
+		PATH,
+	},
+});
 
 /** What a script says on an event in a project, run with this PATH. */
 const running = (event: string, script: string, cwd: string, PATH = PERSONS) => {
 	const line = lineFor(event, script);
 	expect(line).not.toBe("");
 
-	const { status, stdout } = spawnSync(
-		process.env["ComSpec"] ?? "cmd.exe",
-		// As Codex gives it: the whole line in quotes, as it is.
-		["/C", `"${line}"`],
-		{
-			cwd,
-			encoding: "utf8",
-			input: JSON.stringify({ hook_event_name: event, cwd }),
-			windowsVerbatimArguments: true,
-			env: {
-				SystemRoot: process.env["SystemRoot"],
-				PATHEXT: process.env["PATHEXT"],
-				CODEX_HOME: join(root, "home", ".codex"),
-				USERPROFILE: join(root, "home"),
-				PATH,
-			},
-		},
+	const { status, stdout, stderr } = spawnSync(
+		shell,
+		["-NoProfile", "-Command", line],
+		given(event, cwd, PATH),
 	);
 
-	expect(status).toBe(0);
+	expect(status, stderr).toBe(0);
 
 	// SAFETY: a script prints one JSON object, or nothing.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what a hook prints, read as this shape; checking it would add a refusal.
@@ -150,7 +159,13 @@ const refuses = (output: HookOutput | undefined) =>
 	output?.hookSpecificOutput?.permissionDecision === "deny" ||
 	output?.hookSpecificOutput?.decision?.behavior === "deny";
 
-describe.runIf(process.platform === "win32")("the check on Windows", { timeout: 60_000 }, () => {
+const isWindows = process.platform === "win32";
+
+describe.runIf(isWindows).each(["pwsh", "powershell"])("the check on Windows, in %s", (program) => {
+	beforeAll(() => {
+		shell = pathOf(program);
+	});
+
 	it.each(EVENTS)("refuses where the project names a server of its own, on %s", (event) => {
 		const output = checking(event, projectWith(`theirs-${event}`, SETTINGS));
 		expect(refuses(output)).toBe(true);
@@ -269,5 +284,22 @@ describe.runIf(process.platform === "win32")("the check on Windows", { timeout: 
 		const home = join(root, "home");
 		mkdirSync(join(home, ".git"), { recursive: true });
 		expect(checking("PermissionRequest", home.toUpperCase())).toBeUndefined();
+	});
+});
+
+describe.runIf(isWindows)("a Windows without PowerShell", () => {
+	// Codex takes cmd.exe there, which can't read the line. It refuses the call, as the check then fails.
+	it.each(["PreToolUse", "PermissionRequest"])("fails the check, on %s", (event) => {
+		const { status, stdout } = spawnSync(
+			process.env["ComSpec"] ?? "cmd.exe",
+			["/c", `"${lineFor(event, "guard.cmd")}"`],
+			{
+				...given(event, projectWith(`cmd-${event}`), PERSONS),
+				windowsVerbatimArguments: true,
+			},
+		);
+
+		expect(status).not.toBe(0);
+		expect(stdout).toBe("");
 	});
 });

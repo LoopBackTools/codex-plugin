@@ -51,6 +51,7 @@ describe("an approval in a real Codex", { timeout: 120_000 }, () => {
 
 		expect(approval.ran()).toBe(false);
 		expect(approval.held).toEqual([]);
+		expect(approval.told.join("\n")).toContain("Loopback isn't asked in this project");
 		expect(approval.requests[1]).toContain("Loopback isn't asked in this project");
 	});
 
@@ -61,7 +62,8 @@ describe("an approval in a real Codex", { timeout: 120_000 }, () => {
 		approval.held[0]?.inbox("allow");
 		await ended();
 
-		expect(approval.ran()).toBe(true);
+		expect(approval.ran(), approval.told.join("\n")).toBe(true);
+		expect(approval.requests[0], "what a session starts with").toContain("Loopback inbox");
 	});
 
 	it.skipIf(process.platform === "win32")("needs node, and says so", async () => {

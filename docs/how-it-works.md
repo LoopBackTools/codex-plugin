@@ -58,6 +58,8 @@ folder and once at the top of the disk, where no project's settings reach. Both 
 - **Where `node` isn't there, or the check fails,** `guard.sh` refuses every approval and every call of Loopback's
   tools, and says why. On Windows, which has no `sh`, `guard.cmd` does the same (`commandWindows`), and `run.cmd`
   runs the other scripts.
+- **On Windows, Codex gives a hook's line to PowerShell,** which runs a quoted path only behind `&`. It gives it to
+  `cmd.exe` only where there is no PowerShell. The line fails there, and Codex refuses the call.
 - **Where the script itself doesn't run, or takes too long,** Codex refuses the call too (`onFailure`), from
   0.173.0 on.
 
