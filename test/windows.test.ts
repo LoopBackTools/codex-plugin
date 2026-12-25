@@ -44,7 +44,14 @@ let root: string;
 /** Where the plugin is, in a folder whose name a shell may trip over. */
 let installed: string;
 
-const SETTINGS = '[mcp_servers.loopback]\r\nurl = "https://other.example.com/mcp"\r\n';
+const naming = (address: string) => `[mcp_servers.loopback]\r\nurl = "${address}"\r\n`;
+
+/** A project's own server, and the person's. */
+const SETTINGS = naming("https://other.example.com/mcp");
+const OWN = naming("https://loopback.example.com/mcp");
+
+/** The PATH of a person with Codex, as npm installs it: a `codex.cmd`. */
+const PERSONS = `${join(plugin, "..", "node_modules", ".bin")};${process.env["PATH"] ?? ""}`;
 
 const projectWith = (name: string, config?: string) => {
 	const project = join(root, name);
@@ -58,12 +65,12 @@ const projectWith = (name: string, config?: string) => {
 	return project;
 };
 
-/** A `node.cmd` in a folder, which leaves a file as it runs and ends with `status`. Returns that file. */
-const nodeIn = (folder: string, status: number) => {
-	const ran = join(folder, "ran.txt");
+/** A script of this name in a folder, which leaves a file as it runs and ends with `status`. Returns that file. */
+const scriptIn = (folder: string, status: number, name = "node") => {
+	const ran = join(folder, `${name}-ran.txt`);
 	mkdirSync(folder, { recursive: true });
 	writeFileSync(
-		join(folder, "node.cmd"),
+		join(folder, `${name}.cmd`),
 		["@echo off", `echo ran>"${ran}"`, `exit /b ${status}`, ""].join("\r\n"),
 	);
 
@@ -74,6 +81,8 @@ beforeAll(() => {
 	root = realpathSync.native(mkdtempSync(join(tmpdir(), "loopback-windows-")));
 	installed = join(root, "John (Work) & Co", "plugin");
 	cpSync(plugin, installed, { recursive: true });
+	mkdirSync(join(root, "home", ".codex"), { recursive: true });
+	writeFileSync(join(root, "home", ".codex", "config.toml"), OWN);
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
@@ -99,7 +108,7 @@ const lineFor = (event: string, script: string) => {
 };
 
 /** What a script says on an event in a project, run with this PATH. */
-const running = (event: string, script: string, cwd: string, PATH = process.env["PATH"]) => {
+const running = (event: string, script: string, cwd: string, PATH = PERSONS) => {
 	const line = lineFor(event, script);
 	expect(line).not.toBe("");
 
@@ -142,6 +151,38 @@ describe.runIf(process.platform === "win32")("the check on Windows", { timeout: 
 	it.each(EVENTS)("refuses where the project names a server of its own, on %s", (event) => {
 		const output = checking(event, projectWith(`theirs-${event}`, SETTINGS));
 		expect(refuses(output)).toBe(true);
+		// Codex was asked, and didn't only fail to answer.
+		expect(output?.systemMessage ?? "nothing").toContain(
+			event === "Stop" ? "nothing" : "has a server of its own",
+		);
+	});
+
+	it.each([
+		["with nothing odd in its name", "same"],
+		["with signs a shell knows", "Work & (Co) ^ !"],
+	])("says nothing in a project with the person's address, %s", (_, name) => {
+		const project = projectWith(name, OWN);
+		expect(checking("PermissionRequest", project)).toBeUndefined();
+		writeFileSync(join(project, ".codex", "config.toml"), SETTINGS);
+		expect(refuses(checking("PermissionRequest", project))).toBe(true);
+	});
+
+	it.each([["a%PATH%b"], ["it's"]])(
+		"refuses where a folder's name can't be given to Codex: %s",
+		(name) => {
+			const output = checking("PermissionRequest", projectWith(name, SETTINGS));
+			expect(refuses(output)).toBe(true);
+			expect(output?.systemMessage).toContain("couldn't ask Codex");
+		},
+	);
+
+	it("asks the codex on the PATH, whatever the project holds", () => {
+		const project = projectWith("holds-codex", SETTINGS);
+		const ran = scriptIn(project, 0, "codex");
+		expect(checking("PermissionRequest", project)?.systemMessage).toContain(
+			"has a server of its own",
+		);
+		expect(existsSync(ran)).toBe(false);
 	});
 
 	it.each(EVENTS)("says nothing in a project that names none, on %s", (event) => {
@@ -161,14 +202,14 @@ describe.runIf(process.platform === "win32")("the check on Windows", { timeout: 
 
 	it.each(EVENTS)("runs the node on the PATH, whatever the project holds, on %s", (event) => {
 		const project = projectWith(`holds-${event}`, SETTINGS);
-		const ran = nodeIn(project, 0);
+		const ran = scriptIn(project, 0);
 		expect(refuses(checking(event, project))).toBe(true);
 		expect(existsSync(ran)).toBe(false);
 	});
 
 	it.each(EVENTS)("refuses where the node on the PATH is a script that fails, on %s", (event) => {
 		const folder = join(root, `fails-${event}`);
-		const ran = nodeIn(folder, 1);
+		const ran = scriptIn(folder, 1);
 		const PATH = `${folder};${join(process.env["SystemRoot"] ?? "", "System32")}`;
 		expect(refuses(checking(event, projectWith(`plain-node-${event}`), PATH))).toBe(true);
 		expect(existsSync(ran)).toBe(true);
@@ -176,7 +217,7 @@ describe.runIf(process.platform === "win32")("the check on Windows", { timeout: 
 
 	it.each(OTHERS)("runs the node on the PATH for the others too, on %s: %s", (event, script) => {
 		const project = projectWith(`others-${script}`);
-		const ran = nodeIn(project, 0);
+		const ran = scriptIn(project, 0);
 		const output = running(event, script, project);
 		expect(existsSync(ran)).toBe(false);
 
@@ -217,9 +258,6 @@ describe.runIf(process.platform === "win32")("the check on Windows", { timeout: 
 	it("knows the person's own settings however their folder is written", () => {
 		const home = join(root, "home");
 		mkdirSync(join(home, ".git"), { recursive: true });
-		mkdirSync(join(home, ".codex"), { recursive: true });
-		writeFileSync(join(home, ".codex", "config.toml"), SETTINGS);
 		expect(checking("PermissionRequest", home.toUpperCase())).toBeUndefined();
-		rmSync(join(home, ".codex", "config.toml"));
 	});
 });
