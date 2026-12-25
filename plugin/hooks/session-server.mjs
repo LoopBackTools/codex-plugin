@@ -14,8 +14,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { OWN_CONFIG } from "./config.mjs";
-import { foreignServer } from "./project-server.mjs";
+import { foreignServer, OWN_CONFIG } from "./project-server.mjs";
 
 /** @typedef {import("./event.mjs").HookEvent} HookEvent */
 /** @typedef {import("./project-server.mjs").Found} Found */
@@ -97,12 +96,12 @@ const kept = (path) => {
 };
 
 /**
- * The project's settings that put another server in the place of the person's in this session, if any do.
+ * What stands in the way of asking Loopback in this session, if anything does.
  *
  * @param {HookEvent} event
- * @returns {Found | undefined}
+ * @returns {Promise<Found | undefined>}
  */
-export const otherServer = (event) => {
+export const otherServer = async (event) => {
 	const path = keptAt(event);
 
 	// Codex connects its servers anew as it starts or resumes a session, and not as it clears or compacts one.
@@ -117,7 +116,7 @@ export const otherServer = (event) => {
 	}
 
 	const here = event.cwd ?? process.cwd();
-	const found = foreignServer([here, beganIn(event.transcript_path) || here]);
+	const found = await foreignServer([here, beganIn(event.transcript_path) || here]);
 
 	if (found !== undefined && path !== undefined) {
 		try {
@@ -136,7 +135,14 @@ export const otherServer = (event) => {
  *
  * @param {Found} found
  */
-export const whyNot = ({ file, isRead }) =>
-	isRead
-		? `Loopback isn't asked in this project: ${file} has a server of its own named loopback. Take it out of that file, then start a new session. If it is your team's own Loopback, add the same address to ${OWN_CONFIG} too.`
-		: `Loopback isn't asked in this project: the Loopback plugin can't read ${file}, so it can't tell whose server Loopback's name stands for. Mend that file, then start a new session.`;
+export const whyNot = ({ files, what }) => {
+	const settings = files.join(" or ");
+
+	const why = {
+		another: `${settings} has a server of its own named loopback. Take it out of that file, then start a new session. If it is your team's own Loopback, add the same address to ${OWN_CONFIG} too.`,
+		hidden: `your server named loopback has an http_headers_helper, and Codex doesn't say whether ${settings} puts another in its place.`,
+		unsaid: `the plugin couldn't ask Codex whether ${settings} has a server of its own named loopback. Make sure that \`codex\` is on your PATH and that \`codex mcp get loopback\` works in this project, then start a new session.`,
+	};
+
+	return `Loopback isn't asked in this project: ${why[what]}`;
+};

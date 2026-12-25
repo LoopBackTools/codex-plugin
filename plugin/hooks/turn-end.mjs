@@ -35,7 +35,7 @@ if (
 	!plans(message) &&
 	asks(message) &&
 	isWhole() &&
-	otherServer(event) === undefined
+	(await otherServer(event)) === undefined
 ) {
 	process.stdout.write(
 		JSON.stringify({

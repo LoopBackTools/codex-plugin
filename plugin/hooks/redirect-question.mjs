@@ -5,7 +5,7 @@
 import { readEvent } from "./event.mjs";
 import { otherServer } from "./session-server.mjs";
 
-if (otherServer(readEvent()) === undefined) {
+if ((await otherServer(readEvent())) === undefined) {
 	process.stdout.write(
 		JSON.stringify({
 			hookSpecificOutput: {

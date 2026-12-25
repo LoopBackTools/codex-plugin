@@ -32,28 +32,31 @@ two, an approval's and a turn's end, are calls Codex makes to Loopback itself.
 
 ## Whose server it is
 
-Codex tells a hook a server's name, and not who set it up. So the plugin reads that itself, from the
-config.toml files Codex reads (`project-server.mjs`), before Loopback is asked anything.
+Codex tells a hook a server's name, and not who set it up. So before Loopback is asked anything, the plugin
+asks Codex which server it takes (`project-server.mjs`): `codex mcp get loopback --json`, once in the session's
+folder and once in the plugin's own, which no project's settings reach. Both have to name the same one.
 
 - **Yours** is the plugin's, or the one named `loopback` in your own config.toml.
-- **A project may name it too,** with the same address, and with how long a call has, which tools there are
-  and which of them ask first. With anything else, and with any key the plugin doesn't know, it isn't yours.
+- **A project may name it too,** as long as its address and what it is sent stay the same.
 - **Where it isn't yours,** approvals and Loopback's tools are refused, the agent is told to ask in its reply,
   and the two hooks that turn questions to Loopback do nothing. A turn ends there whatever any hook answers,
   one of your own among them. You are told as the session starts.
-- **Which settings count:** those from the session's folder up to the project's root, whether you trust the
-  project or not. A turn can run in another folder than its session began in, so the first line of Codex's
-  session file is read too, which has that folder. Where it has another form, only the turn's own folder
-  counts, and you are told so as the session starts.
-- **What a session's first event finds is kept,** in the plugin's data folder, as Codex keeps a session's
-  servers too. Codex runs no hook before the first prompt, so settings that change until then aren't seen.
-- **TOML is read whole** (`toml.mjs`), with nothing installed. Settings that can't be read count as not yours,
-  and so do a project's of more than 256 KB: Codex waits only so long for a hook.
-- **Where `node` isn't there, or the check fails,** `guard.sh` refuses wherever the settings of
-  the folder, or of one above it, have `mcp_servers` or a backslash in them. Codex passes over a hook that fails, so it never may.
-- **On Windows** there is no `sh`, so Codex runs `guard.cmd` in its place (`commandWindows`). Without `node` it
-  refuses every approval and every call of Loopback's tools, as nothing else there reads the settings. The
-  other scripts are run by `run.cmd` there. Both use the `node` on the `PATH`.
+- **Codex is asked only where there is something to ask:** where the session's folder, or one above it, has a
+  `.codex/config.toml` that isn't your own. Nothing else in a project can name a server.
+- **Whether you trust the project or not** makes no difference: Codex is asked as if you did. Trust can be given
+  as Codex is started, where the plugin can't see it.
+- **Codex has to answer.** Where `codex` isn't on the `PATH`, can't read the settings, or takes more than 20
+  seconds, it counts as not yours.
+- **A helper for headers** (`http_headers_helper`) is one thing Codex says only that it is there. In a project with
+  settings of its own, a server with one counts as not yours.
+- **The folder the session began in** counts, as a turn can run in another. The first line of Codex's session file
+  has it. Where that line has another form, only the turn's own folder counts, and you are told so as the session
+  starts.
+- **What a session's first event finds against a server is kept,** in the plugin's data folder, as Codex keeps a
+  session's servers too. Codex runs no hook before the first prompt, so settings that change until then aren't seen.
+- **Where `node` isn't there, or the check fails,** `guard.sh` refuses every approval and every call of Loopback's
+  tools, and says why. On Windows, which has no `sh`, `guard.cmd` does the same (`commandWindows`), and `run.cmd`
+  runs the other scripts.
 - **Where the script itself doesn't run, or takes too long,** Codex refuses the call too (`onFailure`), from
   0.173.0 on.
 

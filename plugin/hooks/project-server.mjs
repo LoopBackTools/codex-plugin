@@ -1,43 +1,32 @@
 /**
  * Whether the server named loopback in a session is the person's: the plugin's, or their own. A project's
- * settings can name one too, which Codex lays over theirs. Read as Codex reads them, so where Codex reads
- * another way than this, `test/codex` goes red.
+ * settings can name one too, which Codex lays over theirs. Which it takes is Codex's to say: it is asked in
+ * the session's folder and in one no project's settings reach, and has to name the same server in both.
  */
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { exec, execFile } from "node:child_process";
+import { lstatSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { at, CODEX_HOME, OWN_CONFIG, readConfig } from "./config.mjs";
-import { isTable, textOf } from "./toml.mjs";
-
-/** @typedef {import("./toml.mjs").Table} Table */
-/** @typedef {import("./toml.mjs").Value} Value */
+import { isDeepStrictEqual, promisify } from "node:util";
 
 /**
  * @typedef {object} Found
- * @property {string} file The project's config.toml.
- * @property {boolean} isRead Whether it could be read.
+ * @property {ReadonlyArray<string>} files The settings that may name the server.
+ * @property {"another" | "hidden" | "unsaid"} what Another server than the person's, or one Codex shows only
+ *   part of, or no word from Codex on which it is.
  */
 
-/** What a project may say of Loopback's server besides its address: nothing in it says who answers. */
-const HARMLESS = new Set([
-	"tool_timeout_sec",
-	"startup_timeout_sec",
-	"enabled",
-	"required",
-	"enabled_tools",
-	"disabled_tools",
-	"default_tools_approval_mode",
-	"tools",
-]);
+/** How long Codex has to answer, in milliseconds. */
+const ANSWER_MS = 20_000;
 
-/**
- * The size up to which a project's settings are read, in bytes. Codex waits only so long for a hook, and passes
- * over one that takes longer: larger settings count as ones that can't be read. guard.sh has the same.
- */
-const LIMIT = 262_144;
+/** The folder Codex keeps the person's settings in. */
+const CODEX_HOME = process.env["CODEX_HOME"] || join(homedir(), ".codex");
 
-/** What marks a project's root, where the person's settings don't say. */
-const ROOT_MARKERS = [".git"];
+/** The person's own config.toml. */
+export const OWN_CONFIG = join(CODEX_HOME, "config.toml");
+
+/** The plugin's own folder, which is in no project. */
+const OUTSIDE = import.meta.dirname;
 
 /** @param {string} path */
 const real = (path) => {
@@ -61,95 +50,125 @@ const upFrom = (folder) => {
 	return above === folder ? [folder] : [folder, ...upFrom(above)];
 };
 
+/** Whether anything is at a path. What can't be looked at counts. @param {string} path */
+const isThere = (path) => {
+	try {
+		lstatSync(path);
+
+		return true;
+	} catch (error) {
+		const { code } = Object(error);
+
+		return code !== "ENOENT" && code !== "ENOTDIR";
+	}
+};
+
 /**
- * The folders of a project Codex looks for settings in: from where the session works up to the project's
- * root, or that one folder outside a project.
+ * The folders of these that have settings of a project's, which is all that can name the server in one.
+ *
+ * @param {ReadonlyArray<string>} folders
+ */
+const withSettings = (folders) =>
+	folders.filter(
+		(folder) =>
+			real(join(folder, ".codex")) !== real(CODEX_HOME) &&
+			isThere(join(folder, ".codex", "config.toml")),
+	);
+
+/**
+ * What Codex prints of the server named loopback in a folder. On Windows it may be a `codex.cmd`, which only
+ * a shell runs: there a folder's name that means something to the shell is refused.
  *
  * @param {string} folder
- * @param {ReadonlyArray<Value>} markers
+ * @param {ReadonlyArray<string>} trusted
  */
-const projectFolders = (folder, markers) => {
-	const all = upFrom(folder);
+const asked = (folder, trusted) => {
+	const options = { cwd: folder, timeout: ANSWER_MS };
 
-	const names = markers.flatMap((marker) => textOf(marker) ?? []);
-	const root = all.findIndex((one) => names.some((name) => existsSync(join(one, name))));
+	if (process.platform !== "win32") {
+		const projects = trusted.map((path) => `${JSON.stringify(path)}={trust_level="trusted"}`);
 
-	return all.slice(0, Math.max(root, 0) + 1);
-};
+		return promisify(execFile)(
+			"codex",
+			["-c", `projects={${projects.join(",")}}`, "mcp", "get", "loopback", "--json"],
+			options,
+		);
+	}
 
-/** The address the plugin's own server has. */
-const pluginsAddress = () => {
-	const path = fileURLToPath(new URL("../.mcp.json", import.meta.url));
+	if (trusted.some((path) => /['"%\r\n]/.test(path))) {
+		throw new Error("A folder's name can't be given to Codex.");
+	}
 
-	return JSON.parse(readFileSync(path, "utf8")).mcpServers.loopback.url;
+	const projects = trusted.map((path) => `'${path}'={trust_level='trusted'}`);
+
+	return promisify(exec)(`codex -c "projects={${projects.join(",")}}" mcp get loopback --json`, {
+		...options,
+		// Or a `codex` in the project's folder would run in place of the person's.
+		env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" },
+	});
 };
 
 /**
- * Whether what a project says of the server leaves it the person's.
+ * How Codex reaches the server named loopback in a folder: its address or its program, and what it is sent.
+ * Rejects where Codex isn't found, or can't read the settings there.
  *
- * @param {Value} server
- * @param {Table | undefined} own
+ * It leaves out how the person signs in, and `environment_id`, the machine of theirs it is reached from:
+ * neither makes it another server, as long as its address is one only it can answer at.
+ *
+ * @param {string} folder
+ * @param {ReadonlyArray<string>} trusted Folders to take for trusted. Codex reads no project's settings else.
+ * @returns {Promise<Readonly<Record<string, unknown>>>}
  */
-const isTheirs = (server, own) => {
-	if (!isTable(server)) {
-		return false;
+const serverIn = async (folder, trusted) => {
+	const { transport } = JSON.parse((await asked(folder, trusted)).stdout);
+
+	if (!transport?.type) {
+		throw new Error("Codex named no server.");
 	}
 
-	const theirs = at(own, "mcp_servers", "loopback");
-
-	const address =
-		theirs === undefined ? pluginsAddress() : at(own, "mcp_servers", "loopback", "url");
-
-	return [...server].every(
-		([key, value]) => HARMLESS.has(key) || (key === "url" && value === address),
-	);
+	return transport;
 };
 
-/** The person's settings, and whether they could be read. */
-const ownConfig = () => {
+/**
+ * What stands in the way of asking Loopback in a session with these folders, if anything does. A project the
+ * person doesn't trust counts too, though Codex leaves its settings out: trust can be given as Codex is
+ * started, where this can't see it.
+ *
+ * @param {ReadonlyArray<string>} folders
+ * @returns {Promise<Found | undefined>}
+ */
+export const foreignServer = async (folders) => {
+	const starts = [...new Set(folders.map(real))];
+	const above = withSettings([...new Set(starts.flatMap(upFrom))]);
+
+	// Past a link, other folders are above. Codex runs where the link leads, so it is asked in those.
+	const pastLinks = withSettings([
+		...new Set(folders.flatMap((folder) => upFrom(resolve(folder)))),
+	]).filter((folder) => !above.includes(real(folder)));
+
+	const files = [...above, ...pastLinks].map((folder) => join(folder, ".codex", "config.toml"));
+
+	if (files.length === 0) {
+		return undefined;
+	}
+
 	try {
-		return { own: readConfig(OWN_CONFIG), isRead: true };
-	} catch {
-		return { own: undefined, isRead: false };
-	}
-};
+		const [theirs, ...here] = await Promise.all([
+			serverIn(OUTSIDE, []),
+			...[...starts, ...pastLinks].map((folder) =>
+				serverIn(folder, [...new Set([...upFrom(folder), ...upFrom(real(folder))])]),
+			),
+		]);
 
-/**
- * The first settings of a project that put another server in the place of the person's, looked for from
- * each folder. Settings that can't be read count, as nobody can say then whose server it is. So do those of a
- * project the person doesn't trust, though Codex leaves them out: trust can be given in ways this can't see.
- *
- * @param {ReadonlyArray<string>} from
- * @returns {Found | undefined}
- */
-export const foreignServer = (from) => {
-	const { own, isRead } = ownConfig();
-	const given = at(own, "project_root_markers");
-	const markers = Array.isArray(given) ? given : ROOT_MARKERS;
-
-	// By the path given and by the real one: past a link, other folders are above.
-	const starts = new Set(from.flatMap((folder) => [resolve(folder), real(folder)]));
-
-	for (const folder of starts) {
-		for (const one of projectFolders(folder, markers)) {
-			const settings = join(one, ".codex");
-			const file = join(settings, "config.toml");
-
-			if (real(settings) === real(CODEX_HOME)) {
-				continue;
-			}
-
-			try {
-				const server = at(readConfig(file, LIMIT), "mcp_servers", "loopback");
-
-				if (server !== undefined && !(isRead && isTheirs(server, own))) {
-					return { file, isRead: true };
-				}
-			} catch {
-				return { file, isRead: false };
-			}
+		if (!here.every((server) => isDeepStrictEqual(server, theirs))) {
+			return { files, what: "another" };
 		}
-	}
 
-	return undefined;
+		// Codex says only that there is a helper, so the project's looks like the person's own.
+		return here.some((server) => server["http_headers_helper"])
+			? { files, what: "hidden" }
+			: undefined;
+	} catch {
+		return { files, what: "unsaid" };
+	}
 };

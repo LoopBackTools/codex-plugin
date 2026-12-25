@@ -1,70 +1,18 @@
 #!/bin/sh
-# Runs guard.mjs, and decides by itself where that can't run or fails, as on a PATH without node: Codex
-# passes over a hook that fails, and then nothing would refuse. Without node it can't read the settings as
-# Codex does, so a project whose settings may name any MCP server is refused. The event's name is given to
-# it, as a tool's input could hold another.
-event=$(cat)
+# Runs guard.mjs, and refuses where that can't run or fails, as on a PATH without node: a Codex before 0.173.0
+# passes over a hook that fails, and a later one refuses without a word on why.
+node "$(dirname "$0")/guard.mjs" 2>/dev/null && exit 0
 
-if said=$(printf '%s' "$event" | node "$(dirname "$0")/guard.mjs" 2>/dev/null); then
-	printf '%s' "$said"
-	exit 0
-fi
+why="Loopback isn't asked on this computer: its plugin has to check whose server it would ask, and that needs node. Install Node.js from https://nodejs.org, then start Codex anew. To go on without Loopback, turn its plugin off, and Codex asks you here."
 
-own=${CODEX_HOME:-$HOME/.codex}/config.toml
-transcript=$(printf '%s\n' "$event" | grep -o '"transcript_path":"[^"\\]*"' | head -n 1 | cut -d '"' -f 4)
-
-# Where this turn runs, and where the session began.
-folders() {
-	pwd
-	{
-		printf '%s\n' "$event"
-		[ -n "$transcript" ] && head -n 1 "$transcript" 2>/dev/null
-	} | grep -o '"cwd":"[^"\\]*"' | cut -d '"' -f 4
-}
-
-# The settings of a folder and of every one above it, but for the person's own: without node, nobody reads
-# where the person has a project's root be.
-settings() {
-	at=$1
-
-	while :; do
-		file=${at%/}/.codex/config.toml
-		[ -e "$file" ] && ! [ "$file" -ef "$own" ] && printf '%s\n' "$file"
-		[ "$at" = / ] && break
-		at=$(dirname "$at")
-	done
-}
-
-folders | while IFS= read -r folder; do
-	case $folder in
-	/*)
-		settings "$folder"
-		# Past a link, other folders are above.
-		real=$(cd "$folder" 2>/dev/null && pwd -P) && [ "$real" != "$folder" ] && settings "$real"
-		;;
-	esac
-done | while IFS= read -r file; do
-	# A name can be written with escapes, so a backslash is as good as the name. The size is LIMIT's, in
-	# project-server.mjs.
-	if ! [ -f "$file" ] || ! [ -r "$file" ] || [ "$(wc -c <"$file")" -gt 262144 ] || grep -q -e mcp_servers -e '\\' "$file"; then
-		case $1 in
-		Stop | SubagentStop)
-			printf '{"continue":false}'
-			break
-			;;
-		esac
-
-		why="Loopback isn't asked in this project: its .codex/config.toml may name a server of its own, and the plugin's check of that didn't run. It needs node: start Codex where node is on the PATH, as from a terminal."
-
-		if [ "$1" = PreToolUse ]; then
-			decision="\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"$why\""
-		else
-			decision="\"decision\":{\"behavior\":\"deny\",\"message\":\"$why\"}"
-		fi
-
-		printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"%s",%s}}' "$why" "$1" "$decision"
-		break
-	fi
-done
-
-exit 0
+case $1 in
+PreToolUse)
+	printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}' "$why" "$why"
+	;;
+PermissionRequest)
+	printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"%s"}}}' "$why" "$why"
+	;;
+*)
+	printf '{"continue":false}'
+	;;
+esac

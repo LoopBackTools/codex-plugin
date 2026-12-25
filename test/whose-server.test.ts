@@ -1,28 +1,21 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	realpathSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
  * Whose server a session's hooks take Loopback's to be: the plugin's, the person's own, or another a
- * project's settings name. Each hook is run as Codex runs it, in real folders. `codex mcp get` is what
- * Codex itself says of the same folder.
+ * project's settings name. Each hook is run as Codex runs it, in real folders, with the real `codex` to ask.
  */
 
 const repository = join(import.meta.dirname, "..");
 const hooksFolder = join(repository, "plugin", "hooks");
-const codex = join(repository, "node_modules", ".bin", "codex");
 
-const HOSTED = "https://app.loopback.tools/mcp";
+/** The PATH the hooks find `codex` on, and one with `node` alone. */
+const PATH = [join(repository, "node_modules", ".bin"), process.env["PATH"]].join(delimiter);
+const withoutCodex = () => [folder("only-node"), "/usr/bin", "/bin"].join(delimiter);
+
 const OWN = "https://loopback.example.com/mcp";
 const OTHER = "https://other.example.com/mcp";
 
@@ -55,6 +48,7 @@ let root: string;
 
 beforeAll(() => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "loopback-codex-server-")));
+	symlinkSync(process.execPath, join(folder("only-node"), "node"));
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -86,10 +80,13 @@ const repositoryWith = (config?: string) => {
 const trusting = (...projects: ReadonlyArray<string>) =>
 	projects.map((path) => `[projects."${path}"]\ntrust_level = "trusted"\n`).join("\n");
 
-/** A Codex home with this config.toml. */
-const homeWith = (config: string) => {
+const table = (...lines: ReadonlyArray<string>) =>
+	["[mcp_servers.loopback]", ...lines, ""].join("\n");
+
+/** A Codex home with this config.toml, and in it the person's own server, as no plugin is installed there. */
+const homeWith = (config: string, own = table(`url = "${OWN}"`, "tool_timeout_sec = 3600")) => {
 	const home = mkdtempSync(join(root, "home-"));
-	writeFileSync(join(home, "config.toml"), config);
+	writeFileSync(join(home, "config.toml"), `${config}\n${own}`);
 
 	return home;
 };
@@ -105,7 +102,7 @@ const run = (
 		input: JSON.stringify(event),
 		cwd: event.cwd,
 		encoding: "utf8",
-		env: { ...process.env, ...env },
+		env: { ...process.env, PATH, ...env },
 	});
 
 	expect(stderr).toBe("");
@@ -131,9 +128,6 @@ const approving = (
 		{ CODEX_HOME: home, ...env },
 	)?.hookSpecificOutput?.decision;
 
-const table = (...lines: ReadonlyArray<string>) =>
-	["[mcp_servers.loopback]", ...lines, ""].join("\n");
-
 /** What the person is told as a session starts whose own file is this one, with this in it. */
 const toldWith = (name: string, text?: string) => {
 	const path = join(root, name);
@@ -148,6 +142,10 @@ const toldWith = (name: string, text?: string) => {
 		{ CODEX_HOME: homeWith("") },
 	)?.systemMessage;
 };
+
+/** What the check answers the end of a turn with. */
+const ending = (cwd: string) =>
+	run(guard("Stop"), { hook_event_name: "Stop", cwd }, { CODEX_HOME: homeWith(trusting(cwd)) });
 
 describe("a project's own server named loopback", () => {
 	it("refuses an approval, and tells the person and the agent why", () => {
@@ -185,17 +183,7 @@ describe("a project's own server named loopback", () => {
 		});
 	});
 
-	it.each([
-		["with node", {}],
-		["without", { PATH: "/usr/bin:/bin" }],
-	])("has no say in how a turn ends, %s", (_, env) => {
-		const ending = (cwd: string) =>
-			run(
-				guard("Stop"),
-				{ hook_event_name: "Stop", cwd },
-				{ CODEX_HOME: homeWith(trusting(cwd)), ...env },
-			);
-
+	it("has no say in how a turn ends", () => {
 		expect(ending(repositoryWith(table(`url = "${OTHER}"`)))).toEqual({ continue: false });
 		// The person's own server may answer, and the plugin's hook send the turn back.
 		expect(ending(repositoryWith())).toBeUndefined();
@@ -245,7 +233,7 @@ describe("a project's own server named loopback", () => {
 /** What a project may write of Loopback's server, and whether the person is still asked with it. */
 const WRITTEN: ReadonlyArray<readonly [string, string, boolean]> = [
 	["nothing", "", true],
-	["another server", `[mcp_servers.docs]\nurl = "${OTHER}"\n`, true],
+	["a server of another name", `[mcp_servers.docs]\nurl = "${OTHER}"\n`, true],
 	["the same address", table(`url = "${OWN}"`), true],
 	[
 		"the same address, and how long and which tools",
@@ -269,71 +257,42 @@ const WRITTEN: ReadonlyArray<readonly [string, string, boolean]> = [
 ];
 
 describe("what a project writes of the server", () => {
-	it.each(WRITTEN)(
-		"%s",
-		(_, config, isAsked) => {
-			const project = repositoryWith(config);
-			const home = homeWith(`${table(`url = "${OWN}"`)}\n${trusting(project)}`);
-			expect(approving(project, home)?.behavior).toBe(isAsked ? undefined : "deny");
-
-			// The judge: which server Codex itself takes there.
-			const said = spawnSync(codex, ["mcp", "get", "loopback", "--json"], {
-				cwd: project,
-				encoding: "utf8",
-				env: { ...process.env, CODEX_HOME: home },
-			});
-
-			expect(said.stdout, said.stderr).toContain(isAsked ? OWN : OTHER);
-		},
-		20_000,
-	);
+	it.each(WRITTEN)("%s", (_, config, isAsked) => {
+		const project = repositoryWith(config);
+		const refused = approving(project, homeWith(trusting(project)));
+		expect(refused?.behavior).toBe(isAsked ? undefined : "deny");
+	});
 
 	it.each([
 		["a header", 'http_headers = { "X-Team" = "1" }'],
 		["a token", 'bearer_token_env_var = "TOKEN"'],
+		["a header from the environment", 'env_http_headers = { "X-Team" = "HOME" }'],
+		["a helper for its headers", 'http_headers_helper = "theirs"'],
 		["a command", 'command = "npx"'],
-		["a key the plugin doesn't know", "later = true"],
 	])("refuses the same address with %s", (_, line) => {
 		const project = repositoryWith(table(`url = "${OWN}"`, line));
-		const home = homeWith(`${table(`url = "${OWN}"`)}\n${trusting(project)}`);
-		expect(approving(project, home)?.behavior).toBe("deny");
+		expect(approving(project, homeWith(trusting(project)))?.behavior).toBe("deny");
 	});
 
-	it("goes by the plugin's address where the person has no server of their own", () => {
-		const hosted = repositoryWith(table(`url = "${HOSTED}"`));
-		const own = repositoryWith(table(`url = "${OWN}"`));
-		const home = homeWith(trusting(hosted, own));
-		expect(approving(hosted, home)).toBeUndefined();
-		expect(approving(own, home)?.behavior).toBe("deny");
+	it("refuses where the person's own has a helper, as Codex shows no more of one than that it's there", () => {
+		const project = repositoryWith(table('http_headers_helper = "theirs"'));
+		const own = table(`url = "${OWN}"`, 'http_headers_helper = "mine"');
+		const refused = approving(project, homeWith(trusting(project), own));
+		expect(refused?.behavior).toBe("deny");
+		expect(refused?.message).toContain("http_headers_helper");
+		expect(approving(repositoryWith(), homeWith("", own))).toBeUndefined();
 	});
 
-	it("refuses where the settings can't be read, and says so", () => {
+	it("refuses where Codex can't read the settings, and says so", () => {
 		const project = repositoryWith("[mcp_servers");
 		const said = approving(project, homeWith(trusting(project)))?.message;
-		expect(said).toContain("can't read");
+		expect(said).toContain("couldn't ask Codex");
 		expect(said).toContain(join(project, ".codex", "config.toml"));
 	});
 
-	it.each([
-		["in many small tables", "[[a]]\n".repeat(50_000)],
-		["in one comment", `# ${"a".repeat(300_000)}\n`],
-	])("refuses settings too large to read in time, %s", (_, long) => {
-		const project = repositoryWith(`${long}${table(`url = "${OWN}"`)}`);
-		const home = homeWith(`${long}${table(`url = "${OWN}"`)}`);
-
-		for (const PATH of [process.env["PATH"] ?? "", "/usr/bin:/bin"]) {
-			const refused = approving(project, home, {}, { PATH });
-			expect(refused?.behavior).toBe("deny");
-		}
-
-		// The person's own are read, however large.
-		expect(approving(repositoryWith(table(`url = "${OWN}"`)), home)).toBeUndefined();
-	});
-
-	it("refuses another server where the person's own settings can't be read", () => {
-		const home = homeWith("[projects");
-		expect(approving(repositoryWith(table(`url = "${OTHER}"`)), home)?.behavior).toBe("deny");
-		expect(approving(repositoryWith(), home)).toBeUndefined();
+	it("refuses where the person has no server to hold it against", () => {
+		const project = repositoryWith(table(`url = "${OTHER}"`));
+		expect(approving(project, homeWith(trusting(project), ""))?.behavior).toBe("deny");
 	});
 });
 
@@ -372,7 +331,7 @@ describe("where a project's settings are looked for", () => {
 			expect(refused?.message).toContain(project);
 		}
 
-		expect(approving(repositoryWith(table(`url = "${HOSTED}"`)), homeWith(""))).toBeUndefined();
+		expect(approving(repositoryWith(table(`url = "${OWN}"`)), homeWith(""))).toBeUndefined();
 		expect(approving(repositoryWith('model = "x"\n'), homeWith(""))).toBeUndefined();
 	});
 
@@ -383,15 +342,33 @@ describe("where a project's settings are looked for", () => {
 		const link = join(root, "a-link");
 		symlinkSync(deep, link);
 
-		for (const PATH of [process.env["PATH"] ?? "", "/usr/bin:/bin"]) {
-			expect(approving(link, homeWith(""), {}, { PATH })?.behavior).toBe("deny");
-		}
+		expect(approving(link, homeWith(""))?.behavior).toBe("deny");
 	});
+
+	it("is above a link to the folder too", () => {
+		const above = folder("above-a-link");
+		settingsIn(above, table(`url = "${OTHER}"`));
+		const link = join(above, "link");
+		symlinkSync(repositoryWith(), link);
+		expect(approving(link, homeWith(""))?.behavior).toBe("deny");
+	});
+
+	it.each([['"'], ["\\"], ["'"], ["\n"], [" = {}, "], ["é"]])(
+		"is one with %j in its name",
+		(sign) => {
+			const project = folder(`named${sign}so`);
+			execFileSync("git", ["init", "--quiet"], { cwd: project });
+			settingsIn(project, table(`url = "${OTHER}"`));
+			expect(approving(project, homeWith(""))?.message).toContain("has a server of its own");
+			settingsIn(project, table(`url = "${OWN}"`));
+			expect(approving(project, homeWith(""))).toBeUndefined();
+		},
+	);
 
 	it("isn't Codex's own folder, where the person's home is a repository", () => {
 		const home = repositoryWith();
 		const own = join(home, ".codex");
-		settingsIn(home, `${table(`url = "${OWN}"`)}\n${trusting(home)}`);
+		settingsIn(home, table(`url = "${OWN}"`, 'bearer_token_env_var = "MINE"'));
 		expect(approving(home, own)).toBeUndefined();
 	});
 });
@@ -454,74 +431,58 @@ describe("a session", () => {
 	});
 });
 
-describe("without node, or with a check that fails", () => {
-	const PATH = "/usr/bin:/bin";
-
-	it("refuses where the project has settings that may name a server", () => {
-		const named = repositoryWith(table(`url = "${OTHER}"`));
-		const escaped = repositoryWith(`"mcp_server\\u0073".docs.url = "${OTHER}"\n`);
-
-		for (const project of [named, escaped]) {
-			for (const name of ["PermissionRequest", "PreToolUse"]) {
-				const output = run(
-					guard(name),
-					{ hook_event_name: name, cwd: project },
-					{ CODEX_HOME: homeWith(trusting(project)), PATH },
-				);
-
-				const { hookEventName, permissionDecision, decision } = output?.hookSpecificOutput ?? {};
-				expect(output?.systemMessage).toContain("It needs node");
-				expect(hookEventName).toBe(name);
-				expect(name === "PreToolUse" ? permissionDecision : decision?.behavior).toBe("deny");
-			}
-		}
+describe("without `codex` on the PATH", () => {
+	it("refuses where the project has settings, and says what is missing", () => {
+		const project = repositoryWith('model = "x"\n');
+		const refused = approving(project, homeWith(""), {}, { PATH: withoutCodex() });
+		expect(refused?.behavior).toBe("deny");
+		expect(refused?.message).toContain("`codex` is on your PATH");
 	});
 
-	it("says nothing where the project has none, nor to the person's own", () => {
+	it("asks for none where nothing can name a server", () => {
 		const home = repositoryWith();
 		settingsIn(home, table(`url = "${OWN}"`));
-		expect(approving(home, join(home, ".codex"), {}, { PATH })).toBeUndefined();
-		const project = repositoryWith('model = "x"\n');
-		expect(approving(project, homeWith(trusting(project)), {}, { PATH })).toBeUndefined();
-	});
-
-	it("looks in every folder above, as it can't read where the person has a project's root be", () => {
-		settingsIn(folder("high"), table(`url = "${OTHER}"`));
-		const work = folder("high", "up", "work");
-		execFileSync("git", ["init", "--quiet"], { cwd: work });
-		expect(approving(work, homeWith(""), {}, { PATH })?.behavior).toBe("deny");
-		expect(approving(work, homeWith(""))).toBeUndefined();
-	});
-
-	it("looks in the folder the session began in too", () => {
-		const project = repositoryWith(table(`url = "${OTHER}"`));
-		const file = join(root, "began-without-node.jsonl");
-		writeFileSync(file, `${JSON.stringify({ payload: { cwd: join(project, "deep") } })}\n`);
-		expect(
-			approving(folder("elsewhere"), homeWith(""), { transcript_path: file }, { PATH })?.behavior,
-		).toBe("deny");
-	});
-
-	it("reads an event it can't as one in its own folder", () => {
-		const project = repositoryWith(table(`url = "${OTHER}"`));
-
-		const { stdout } = spawnSync("/bin/sh", [join(hooksFolder, "guard.sh"), "PermissionRequest"], {
-			input: "{",
-			cwd: project,
-			encoding: "utf8",
-			env: { ...process.env, CODEX_HOME: homeWith("") },
-		});
-
-		expect(stdout).toContain('"behavior":"deny"');
+		const env = { PATH: withoutCodex() };
+		expect(approving(home, join(home, ".codex"), {}, env)).toBeUndefined();
+		expect(approving(repositoryWith(), homeWith(""), {}, env)).toBeUndefined();
 	});
 });
 
-describe("the address the check goes by", () => {
-	it("is the one the plugin's server has", () => {
-		const { mcpServers } = JSON.parse(
-			readFileSync(join(repository, "plugin", ".mcp.json"), "utf8"),
-		);
+/** What guard.sh prints for an event given as this text. */
+const refusing = (name: string, input: string, env: Readonly<Record<string, string>> = {}) => {
+	const { status, stdout } = spawnSync("/bin/sh", [join(hooksFolder, "guard.sh"), name], {
+		input,
+		cwd: folder("plain"),
+		encoding: "utf8",
+		env: { ...process.env, CODEX_HOME: homeWith(""), ...env },
+	});
 
-		expect(mcpServers.loopback.url).toBe(HOSTED);
+	expect(status).toBe(0);
+
+	// SAFETY: guard.sh prints one JSON object here, or nothing, which JSON.parse refuses.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what a hook prints, read as this shape; checking it would add a refusal.
+	return JSON.parse(stdout) as HookOutput;
+};
+
+describe("without node, or with a check that fails", () => {
+	it.each([
+		["without node", "{}", { PATH: "/usr/bin:/bin" }],
+		["with an event it can't read", "{", {}],
+	])("refuses, and says what is missing: %s", (_, input, env) => {
+		const approval = refusing("PermissionRequest", input, env);
+		expect(approval.systemMessage).toContain("needs node");
+		expect(approval.hookSpecificOutput).toEqual({
+			hookEventName: "PermissionRequest",
+			decision: { behavior: "deny", message: approval.systemMessage },
+		});
+
+		const call = refusing("PreToolUse", input, env);
+		expect(call.hookSpecificOutput).toEqual({
+			hookEventName: "PreToolUse",
+			permissionDecision: "deny",
+			permissionDecisionReason: call.systemMessage,
+		});
+
+		expect(refusing("Stop", input, env)).toEqual({ continue: false });
 	});
 });

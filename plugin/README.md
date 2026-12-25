@@ -89,9 +89,10 @@ codex plugin remove loopback@loopback
 
 - Codex. It is tested with the Codex CLI 0.173.0, on macOS. On Windows only the check of whose server it asks is
   tested.
-- `node` on your `PATH`, for the hooks. `git` too, to name a project by its repository. Without `node`, the
-  plugin refuses approvals in a project whose own settings may name an MCP server, and on Windows in every
-  project.
+- `node` on your `PATH`, for the hooks. Without it, the plugin refuses approvals.
+- `codex` on your `PATH`, in projects with a `.codex/config.toml` of their own: the plugin asks it whose server
+  Loopback's is there.
+- `git` on your `PATH`, to name a project by its repository.
 - A Loopback account.
 
 MIT licensed.

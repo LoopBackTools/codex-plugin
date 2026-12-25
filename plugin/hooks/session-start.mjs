@@ -6,11 +6,13 @@
  * in place of the plugin's, where that loses something; and of one the project has put in the place of
  * theirs, where Loopback isn't asked at all.
  */
-import { at, OWN_CONFIG, readConfig } from "./config.mjs";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { readEvent } from "./event.mjs";
+import { ownServer } from "./own-server.mjs";
 import { projectOf } from "./project.mjs";
 import { isKnownCodex, otherServer, whyNot } from "./session-server.mjs";
-import { isTable, textOf } from "./toml.mjs";
 
 /** The server the plugin brings. */
 const HOSTED = "https://app.loopback.tools/mcp";
@@ -21,14 +23,14 @@ const REPLY_SECONDS = 3600;
 /** What Codex gives a call where the person sets no time. */
 const DEFAULT_SECONDS = 300;
 
-/** The person's own server named loopback, or nothing where they have none, or settings that can't be read. */
-const ownServer = () => {
-	try {
-		const own = at(readConfig(OWN_CONFIG), "mcp_servers", "loopback");
+const path = join(process.env["CODEX_HOME"] || join(homedir(), ".codex"), "config.toml");
 
-		return isTable(own) ? own : undefined;
+/** The person's config.toml, or nothing where they have none. */
+const config = () => {
+	try {
+		return readFileSync(path, "utf8");
 	} catch {
-		return undefined;
+		return "";
 	}
 };
 
@@ -38,26 +40,25 @@ const ownServer = () => {
  * needs the time for a reply.
  */
 const warning = () => {
-	const own = ownServer();
+	const own = ownServer(config());
 
 	if (own === undefined) {
 		return undefined;
 	}
 
-	const url = at(own, "url");
-	const seconds = Number(at(own, "tool_timeout_sec") ?? DEFAULT_SECONDS);
+	const { url, seconds = DEFAULT_SECONDS } = own;
 
-	if (url === undefined || textOf(url)?.replace(/\/+$/, "") === HOSTED) {
-		return `${OWN_CONFIG} has an MCP server of your own named loopback, and Codex uses it in place of the one the Loopback plugin brings, without its settings. Remove it with \`codex mcp remove loopback\`, then start a new session.`;
+	if (url === undefined || url.replace(/\/+$/, "") === HOSTED) {
+		return `${path} has an MCP server of your own named loopback, and Codex uses it in place of the one the Loopback plugin brings, without its settings. Remove it with \`codex mcp remove loopback\`, then start a new session.`;
 	}
 
 	return seconds < REPLY_SECONDS
-		? `The MCP server named loopback in ${OWN_CONFIG} gives you ${seconds} seconds to reply in Loopback before Codex gives up on a question. Set \`tool_timeout_sec = ${REPLY_SECONDS}\` on it to have an hour.`
+		? `The MCP server named loopback in ${path} gives you ${seconds} seconds to reply in Loopback before Codex gives up on a question. Set \`tool_timeout_sec = ${REPLY_SECONDS}\` on it to have an hour.`
 		: undefined;
 };
 
 const event = readEvent();
-const other = otherServer(event);
+const other = await otherServer(event);
 const project = projectOf(event.cwd ?? process.cwd());
 
 const context =

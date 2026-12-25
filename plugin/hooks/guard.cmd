@@ -1,6 +1,6 @@
 @echo off
 rem guard.sh for Windows, which has no sh: runs guard.mjs, and refuses where that can't run or fails, as on a
-rem PATH without node. Here nothing else reads the settings, so that is in every project.
+rem PATH without node.
 setlocal
 set "NoDefaultCurrentDirectoryInExePath=1"
 call node "%~dp0guard.mjs" 2>nul && exit /b 0
