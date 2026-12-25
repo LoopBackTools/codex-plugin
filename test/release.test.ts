@@ -20,7 +20,8 @@ export const SERVER_RELEASE: Pin = {
 const root = resolve(import.meta.dirname, "..");
 
 describe("the release the plugin is tested against", () => {
-	it("the install is the server's release, as pinned", async () => {
+	// It reads every file of the install, which takes a slow machine more than five seconds.
+	it("the install is the server's release, as pinned", { timeout: 60_000 }, async () => {
 		expect(await checkReleases(root, [{ release: readRelease(), pin: SERVER_RELEASE }])).toEqual(
 			[],
 		);
