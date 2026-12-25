@@ -3,7 +3,16 @@
  * begins, and keeps them however the project's files change after. So what the session's first event finds
  * is kept, in the plugin's own folder, until it begins anew.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
+import {
+	closeSync,
+	existsSync,
+	mkdirSync,
+	openSync,
+	readFileSync,
+	readSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { OWN_CONFIG } from "./config.mjs";
 import { foreignServer } from "./project-server.mjs";

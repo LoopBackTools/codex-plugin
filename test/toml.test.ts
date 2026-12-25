@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { parseToml } from "../plugin/hooks/toml.mjs";
+import type { Value } from "../plugin/hooks/toml.mjs";
+import { isTable, parseToml } from "../plugin/hooks/toml.mjs";
+
+/** A value of a config.toml, with its tables as objects. */
+type Plain = string | number | boolean | ReadonlyArray<Plain> | { readonly [key: string]: Plain };
 
 /** What a config.toml says, as plain objects, to compare it with. */
-const plain = (value: unknown): unknown => {
-	if (value instanceof Map) {
+const plain = (value: Value): Plain => {
+	if (isTable(value)) {
 		return Object.fromEntries([...value].map(([key, one]) => [key, plain(one)]));
 	}
 
@@ -43,7 +47,7 @@ describe("TOML", () => {
 				"on = true",
 				"off = false",
 				"day = 2026-12-25",
-				"then = 2026-12-25 08:00:00Z",
+				"moment = 2026-12-25 08:00:00Z",
 				"most = -inf",
 				"list = [ 1, 'two', # a comment, with a ]",
 				"  [3], { four = 4 }, ]",
@@ -57,7 +61,7 @@ describe("TOML", () => {
 			on: true,
 			off: false,
 			day: "2026-12-25",
-			then: "2026-12-25 08:00:00Z",
+			moment: "2026-12-25 08:00:00Z",
 			most: "-inf",
 			list: [1, "two", [3], { four: 4 }],
 			none: [],

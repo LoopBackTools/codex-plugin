@@ -2,7 +2,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { parseToml } from "./toml.mjs";
+import { isTable, parseToml } from "./toml.mjs";
 
 /** @typedef {import("./toml.mjs").Table} Table */
 /** @typedef {import("./toml.mjs").Value} Value */
@@ -34,7 +34,7 @@ export const readConfig = (path, limit = Number.POSITIVE_INFINITY) => {
 
 		text = readFileSync(path, "utf8");
 	} catch (error) {
-		const code = error instanceof Error && "code" in error ? error.code : undefined;
+		const { code } = Object(error);
 
 		if (code === "ENOENT" || code === "ENOTDIR") {
 			return undefined;
@@ -58,7 +58,7 @@ export const at = (table, ...path) => {
 	let there = table;
 
 	for (const key of path) {
-		there = there instanceof Map ? there.get(key) : undefined;
+		there = isTable(there) ? there.get(key) : undefined;
 	}
 
 	return there;

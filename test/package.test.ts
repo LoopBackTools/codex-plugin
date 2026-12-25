@@ -176,15 +176,16 @@ describe("the hooks", () => {
 	// Codex calls whichever server has the name, and takes what it answers. The check beside it answers too,
 	// and Codex takes its no before any other.
 	it("call Loopback only beside the check of whose server it is", () => {
-		for (const [event, groups] of Object.entries(hooks)) {
-			for (const { hooks: beside } of groups) {
-				if (beside.some(({ type }) => type === "mcp_tool")) {
-					expect(
-						beside.map(({ command }) => command),
-						event,
-					).toContain(`sh "\${PLUGIN_ROOT}/hooks/guard.sh" ${event}`);
-				}
-			}
+		const calling = Object.entries(hooks).flatMap(([event, groups]) =>
+			groups
+				.filter((group) => group.hooks.some(({ type }) => type === "mcp_tool"))
+				.map((group) => ({ event, beside: group.hooks.map(({ command }) => command) })),
+		);
+
+		expect(calling.map(({ event }) => event)).toEqual(["PermissionRequest", "Stop"]);
+
+		for (const { event, beside } of calling) {
+			expect(beside, event).toContain(`sh "\${PLUGIN_ROOT}/hooks/guard.sh" ${event}`);
 		}
 	});
 

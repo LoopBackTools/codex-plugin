@@ -9,7 +9,12 @@ import { lastMessage } from "./session-file.mjs";
 import { otherServer } from "./session-server.mjs";
 
 const event = readEvent();
-const { stop_hook_active: sentBack, last_assistant_message: message, transcript_path: path } = event;
+
+const {
+	stop_hook_active: sentBack,
+	last_assistant_message: message,
+	transcript_path: path,
+} = event;
 
 /**
  * Whether the message is all the agent said. In plan mode Codex takes the plan out of it, and only its

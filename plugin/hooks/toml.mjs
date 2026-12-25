@@ -7,8 +7,10 @@
  */
 
 const SPACE = /[ \t]*/y;
+
 /** Spaces, line ends and comments. */
 const BLANK = /(?:[ \t\r\n]|#[^\n]*)*/y;
+
 /** What may follow a header or a value on its line. */
 const LINE_END = /[ \t]*(?:#[^\n]*)?(?:\r?\n|$)/y;
 const BARE_KEY = /[\w-]+/y;
@@ -16,6 +18,7 @@ const LONG_BASIC = /"""(?:\r?\n)?((?:[^"\\]|\\[^]|"(?!""))*)"""("{0,2})/y;
 const LONG_LITERAL = /'''(?:\r?\n)?((?:[^']|'(?!''))*)'''('{0,2})/y;
 const BASIC = /"((?:[^"\\\n]|\\[^\n])*)"/y;
 const LITERAL = /'([^'\n]*)'/y;
+
 /** A number, a boolean, a date or a time: a date may have a space before its time. */
 const PLAIN = /\d{4}-\d\d-\d\d \d\d:[^\s,\]}#]*|[^\s,\]}#="']+/y;
 
@@ -32,6 +35,20 @@ const ESCAPED = new Map([
 	['"', '"'],
 	["\\", "\\"],
 ]);
+
+/**
+ * @param {Value | undefined} value
+ * @returns {value is Table}
+ */
+export const isTable = (value) => value === Object(value) && !Array.isArray(value);
+
+/**
+ * A value as text, or `undefined` for a table, a list or none.
+ *
+ * @param {Value | undefined} value
+ */
+export const textOf = (value) =>
+	value === undefined || isTable(value) || Array.isArray(value) ? undefined : `${value}`;
 
 /** @param {string} text */
 const unescaped = (text) =>
@@ -75,7 +92,7 @@ const tableIn = (table, key) => {
 
 	const last = Array.isArray(there) ? there.at(-1) : there;
 
-	if (!(last instanceof Map)) {
+	if (!isTable(last)) {
 		throw new Error(`${key} is no table.`);
 	}
 

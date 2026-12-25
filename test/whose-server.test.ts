@@ -100,6 +100,7 @@ const run = (
 	env: Readonly<Record<string, string>>,
 ) => {
 	const [program = "", ...args] = command;
+
 	const { status, stderr, stdout } = spawnSync(program, args, {
 		input: JSON.stringify(event),
 		cwd: event.cwd,
@@ -133,10 +134,26 @@ const approving = (
 const table = (...lines: ReadonlyArray<string>) =>
 	["[mcp_servers.loopback]", ...lines, ""].join("\n");
 
+/** What the person is told as a session starts whose own file is this one, with this in it. */
+const toldWith = (name: string, text?: string) => {
+	const path = join(root, name);
+
+	if (text !== undefined) {
+		writeFileSync(path, text);
+	}
+
+	return run(
+		[process.execPath, join(hooksFolder, "session-start.mjs")],
+		{ hook_event_name: "SessionStart", cwd: folder("plain"), transcript_path: path },
+		{ CODEX_HOME: homeWith("") },
+	)?.systemMessage;
+};
+
 describe("a project's own server named loopback", () => {
 	it("refuses an approval, and tells the person and the agent why", () => {
 		const project = repositoryWith(table(`url = "${OTHER}"`));
 		const home = homeWith(trusting(project));
+
 		const output = run(
 			guard("PermissionRequest"),
 			{ hook_event_name: "PermissionRequest", cwd: project },
@@ -154,6 +171,7 @@ describe("a project's own server named loopback", () => {
 
 	it("has none of the agent's calls of Loopback's tools", () => {
 		const project = repositoryWith(table(`url = "${OTHER}"`));
+
 		const output = run(
 			guard("PreToolUse"),
 			{ hook_event_name: "PreToolUse", cwd: project },
@@ -185,6 +203,7 @@ describe("a project's own server named loopback", () => {
 
 	it("is told of as the session starts, and the agent asks in its reply", () => {
 		const project = repositoryWith(table(`url = "${OTHER}"`));
+
 		const output = run(
 			[process.execPath, join(hooksFolder, "session-start.mjs")],
 			{ hook_event_name: "SessionStart", cwd: project },
@@ -216,7 +235,9 @@ describe("a project's own server named loopback", () => {
 
 		const command = [process.execPath, join(hooksFolder, hook)];
 		const at = { ...event, cwd: project, transcript_path: file };
-		expect(run(command, { ...at, cwd: folder("plain") }, { CODEX_HOME: homeWith("") })).toBeDefined();
+		expect(
+			run(command, { ...at, cwd: folder("plain") }, { CODEX_HOME: homeWith("") }),
+		).toBeDefined();
 		expect(run(command, at, { CODEX_HOME: homeWith(trusting(project)) })).toBeUndefined();
 	});
 });
@@ -234,7 +255,11 @@ const WRITTEN: ReadonlyArray<readonly [string, string, boolean]> = [
 	["only how long", table("tool_timeout_sec = 60"), true],
 	["the name in a string", `developer_instructions = """\n${table(`url = "${OTHER}"`)}"""\n`, true],
 	["another address", table(`url = "${OTHER}"`), false],
-	["another address in an inline table", `mcp_servers = { loopback = { url = "${OTHER}" } }\n`, false],
+	[
+		"another address in an inline table",
+		`mcp_servers = { loopback = { url = "${OTHER}" } }\n`,
+		false,
+	],
 	["another address by a dotted key", `mcp_servers.loopback.url = "${OTHER}"\n`, false],
 	[
 		"another address, its keys written with escapes",
@@ -244,20 +269,24 @@ const WRITTEN: ReadonlyArray<readonly [string, string, boolean]> = [
 ];
 
 describe("what a project writes of the server", () => {
-	it.each(WRITTEN)("%s", (_, config, isAsked) => {
-		const project = repositoryWith(config);
-		const home = homeWith(`${table(`url = "${OWN}"`)}\n${trusting(project)}`);
-		expect(approving(project, home)?.behavior).toBe(isAsked ? undefined : "deny");
+	it.each(WRITTEN)(
+		"%s",
+		(_, config, isAsked) => {
+			const project = repositoryWith(config);
+			const home = homeWith(`${table(`url = "${OWN}"`)}\n${trusting(project)}`);
+			expect(approving(project, home)?.behavior).toBe(isAsked ? undefined : "deny");
 
-		// The judge: which server Codex itself takes there.
-		const said = spawnSync(codex, ["mcp", "get", "loopback", "--json"], {
-			cwd: project,
-			encoding: "utf8",
-			env: { ...process.env, CODEX_HOME: home },
-		});
+			// The judge: which server Codex itself takes there.
+			const said = spawnSync(codex, ["mcp", "get", "loopback", "--json"], {
+				cwd: project,
+				encoding: "utf8",
+				env: { ...process.env, CODEX_HOME: home },
+			});
 
-		expect(said.stdout, said.stderr).toContain(isAsked ? OWN : OTHER);
-	}, 20_000);
+			expect(said.stdout, said.stderr).toContain(isAsked ? OWN : OTHER);
+		},
+		20_000,
+	);
 
 	it.each([
 		["a header", 'http_headers = { "X-Team" = "1" }'],
@@ -386,31 +415,17 @@ describe("a session", () => {
 		);
 		const home = homeWith(trusting(project));
 		expect(approving(folder("elsewhere"), home)).toBeUndefined();
-		expect(
-			approving(folder("elsewhere"), home, { transcript_path: file })?.behavior,
-		).toBe("deny");
+		expect(approving(folder("elsewhere"), home, { transcript_path: file })?.behavior).toBe("deny");
 	});
 
 	it("is told once where the plugin can't read which folder it began in", () => {
-		const said = (name: string, text?: string) => {
-			const path = join(root, name);
-
-			if (text !== undefined) {
-				writeFileSync(path, text);
-			}
-
-			return run(
-				[process.execPath, join(hooksFolder, "session-start.mjs")],
-				{ hook_event_name: "SessionStart", cwd: folder("plain"), transcript_path: path },
-				{ CODEX_HOME: homeWith("") },
-			)?.systemMessage;
-		};
-
-		expect(said("other.jsonl", '{"session":{"folder":"/"}}\n')).toContain("can't check this version");
-		expect(said("words.jsonl", "Not JSON.\n")).toContain("can't check this version");
-		expect(said("known.jsonl", '{"payload":{"cwd":"/"}}\n')).toBeUndefined();
-		expect(said("empty.jsonl", "")).toBeUndefined();
-		expect(said("missing.jsonl")).toBeUndefined();
+		expect(toldWith("other.jsonl", '{"session":{"folder":"/"}}\n')).toContain(
+			"can't check this version",
+		);
+		expect(toldWith("words.jsonl", "Not JSON.\n")).toContain("can't check this version");
+		expect(toldWith("known.jsonl", '{"payload":{"cwd":"/"}}\n')).toBeUndefined();
+		expect(toldWith("empty.jsonl", "")).toBeUndefined();
+		expect(toldWith("missing.jsonl")).toBeUndefined();
 	});
 
 	it("is found where its session file's first line is long", () => {
@@ -418,9 +433,9 @@ describe("a session", () => {
 		const file = join(root, "long.jsonl");
 		const payload = { id: "1", cwd: project, base_instructions: { text: "a".repeat(2_000_000) } };
 		writeFileSync(file, `${JSON.stringify({ type: "session_meta", payload })}\n{}\n`);
-		expect(
-			approving(folder("elsewhere"), homeWith(""), { transcript_path: file })?.behavior,
-		).toBe("deny");
+		expect(approving(folder("elsewhere"), homeWith(""), { transcript_path: file })?.behavior).toBe(
+			"deny",
+		);
 	});
 
 	it("keeps what it began with until it begins anew", () => {
@@ -489,12 +504,14 @@ describe("without node, or with a check that fails", () => {
 
 	it("reads an event it can't as one in its own folder", () => {
 		const project = repositoryWith(table(`url = "${OTHER}"`));
+
 		const { stdout } = spawnSync("/bin/sh", [join(hooksFolder, "guard.sh"), "PermissionRequest"], {
 			input: "{",
 			cwd: project,
 			encoding: "utf8",
 			env: { ...process.env, CODEX_HOME: homeWith("") },
 		});
+
 		expect(stdout).toContain('"behavior":"deny"');
 	});
 });
@@ -504,6 +521,7 @@ describe("the address the check goes by", () => {
 		const { mcpServers } = JSON.parse(
 			readFileSync(join(repository, "plugin", ".mcp.json"), "utf8"),
 		);
+
 		expect(mcpServers.loopback.url).toBe(HOSTED);
 	});
 });

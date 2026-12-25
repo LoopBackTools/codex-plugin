@@ -10,6 +10,7 @@ import { at, OWN_CONFIG, readConfig } from "./config.mjs";
 import { readEvent } from "./event.mjs";
 import { projectOf } from "./project.mjs";
 import { isKnownCodex, otherServer, whyNot } from "./session-server.mjs";
+import { isTable, textOf } from "./toml.mjs";
 
 /** The server the plugin brings. */
 const HOSTED = "https://app.loopback.tools/mcp";
@@ -25,7 +26,7 @@ const ownServer = () => {
 	try {
 		const own = at(readConfig(OWN_CONFIG), "mcp_servers", "loopback");
 
-		return own instanceof Map ? own : undefined;
+		return isTable(own) ? own : undefined;
 	} catch {
 		return undefined;
 	}
@@ -46,7 +47,7 @@ const warning = () => {
 	const url = at(own, "url");
 	const seconds = Number(at(own, "tool_timeout_sec") ?? DEFAULT_SECONDS);
 
-	if (url === undefined || `${url}`.replace(/\/+$/, "") === HOSTED) {
+	if (url === undefined || textOf(url)?.replace(/\/+$/, "") === HOSTED) {
 		return `${OWN_CONFIG} has an MCP server of your own named loopback, and Codex uses it in place of the one the Loopback plugin brings, without its settings. Remove it with \`codex mcp remove loopback\`, then start a new session.`;
 	}
 

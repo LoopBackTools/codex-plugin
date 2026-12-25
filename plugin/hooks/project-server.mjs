@@ -7,6 +7,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { at, CODEX_HOME, OWN_CONFIG, readConfig } from "./config.mjs";
+import { isTable, textOf } from "./toml.mjs";
 
 /** @typedef {import("./toml.mjs").Table} Table */
 /** @typedef {import("./toml.mjs").Value} Value */
@@ -68,7 +69,9 @@ const upFrom = (folder) => {
  */
 const projectFolders = (folder, markers) => {
 	const all = upFrom(folder);
-	const root = all.findIndex((one) => markers.some((marker) => existsSync(join(one, `${marker}`))));
+
+	const names = markers.flatMap((marker) => textOf(marker) ?? []);
+	const root = all.findIndex((one) => names.some((name) => existsSync(join(one, name))));
 
 	return all.slice(0, Math.max(root, 0) + 1);
 };
@@ -87,12 +90,14 @@ const pluginsAddress = () => {
  * @param {Table | undefined} own
  */
 const isTheirs = (server, own) => {
-	if (!(server instanceof Map)) {
+	if (!isTable(server)) {
 		return false;
 	}
 
 	const theirs = at(own, "mcp_servers", "loopback");
-	const address = theirs === undefined ? pluginsAddress() : at(own, "mcp_servers", "loopback", "url");
+
+	const address =
+		theirs === undefined ? pluginsAddress() : at(own, "mcp_servers", "loopback", "url");
 
 	return [...server].every(
 		([key, value]) => HARMLESS.has(key) || (key === "url" && value === address),
