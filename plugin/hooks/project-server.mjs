@@ -3,11 +3,13 @@
  * settings can name one too, which Codex lays over theirs. Which it takes is Codex's to say: it is asked in
  * the session's folder and in one no project's settings reach, and has to name the same server in both.
  */
-import { exec, execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, parse, resolve } from "node:path";
-import { isDeepStrictEqual, promisify } from "node:util";
+import { text } from "node:stream/consumers";
+import { isDeepStrictEqual } from "node:util";
 
 /**
  * @typedef {object} Found
@@ -19,8 +21,12 @@ import { isDeepStrictEqual, promisify } from "node:util";
 /** How long Codex has to answer, in milliseconds. It gives a hook ten minutes, and the person waits meanwhile. */
 const ANSWER_MS = 20_000;
 
-/** What ends it after that: one that hangs may not listen to less. @type {"SIGKILL"} */
-const SURELY = "SIGKILL";
+/** Windows' own program for ending another, by its whole path: a project's folder can hold one of that name. */
+const TASKKILL = join(
+	process.env["SystemRoot"] ?? String.raw`C:\Windows`,
+	"System32",
+	"taskkill.exe",
+);
 
 /** The folder Codex keeps the person's settings in. */
 const CODEX_HOME = process.env["CODEX_HOME"] || join(homedir(), ".codex");
@@ -82,6 +88,47 @@ const withSettings = (folders) =>
 	);
 
 /**
+ * Ends a program and all it started: npm's `codex` starts the real one, and on Windows a shell starts that.
+ * What was left would go on for good, and on Windows keep open what the hook prints to, which the person's
+ * Codex waits on.
+ *
+ * @param {number} pid
+ */
+const endAll = (pid) => {
+	if (process.platform === "win32") {
+		execFile(TASKKILL, ["/pid", `${pid}`, "/t", "/f"]);
+	} else {
+		// The group it leads, as it is started detached.
+		process.kill(-pid, "SIGKILL");
+	}
+};
+
+/**
+ * What a program prints, once it has ended well. One that takes too long is ended.
+ *
+ * @param {import("node:child_process").ChildProcessByStdio<null, import("node:stream").Readable, null>} child
+ */
+const printedBy = async (child) => {
+	const late = setTimeout(() => {
+		if (child.pid !== undefined) {
+			endAll(child.pid);
+		}
+	}, ANSWER_MS);
+
+	try {
+		const [printed, [code]] = await Promise.all([text(child.stdout), once(child, "close")]);
+
+		if (code !== 0) {
+			throw new Error("Codex gave no answer.");
+		}
+
+		return printed;
+	} finally {
+		clearTimeout(late);
+	}
+};
+
+/**
  * What Codex prints of the server named loopback in a folder. On Windows it may be a `codex.cmd`, which only
  * a shell runs: there a folder's name that means something to the shell is refused, and so is one on another
  * computer.
@@ -90,15 +137,19 @@ const withSettings = (folders) =>
  * @param {ReadonlyArray<string>} trusted
  */
 const asked = (folder, trusted) => {
-	const options = { cwd: folder, timeout: ANSWER_MS, killSignal: SURELY };
-
 	if (process.platform !== "win32") {
 		const projects = trusted.map((path) => `${JSON.stringify(path)}={trust_level="trusted"}`);
 
-		return promisify(execFile)(
-			"codex",
-			["-c", `projects={${projects.join(",")}}`, "mcp", "get", "loopback", "--json"],
-			options,
+		return printedBy(
+			spawn(
+				"codex",
+				["-c", `projects={${projects.join(",")}}`, "mcp", "get", "loopback", "--json"],
+				{
+					cwd: folder,
+					detached: true,
+					stdio: ["ignore", "pipe", "ignore"],
+				},
+			),
 		);
 	}
 
@@ -108,11 +159,15 @@ const asked = (folder, trusted) => {
 
 	const projects = trusted.map((path) => `'${path}'={trust_level='trusted'}`);
 
-	return promisify(exec)(`codex -c "projects={${projects.join(",")}}" mcp get loopback --json`, {
-		...options,
-		// Or a `codex` in the project's folder would run in place of the person's.
-		env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" },
-	});
+	return printedBy(
+		spawn(`codex -c "projects={${projects.join(",")}}" mcp get loopback --json`, {
+			cwd: folder,
+			shell: true,
+			stdio: ["ignore", "pipe", "ignore"],
+			// Or a `codex` in the project's folder would run in place of the person's.
+			env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" },
+		}),
+	);
 };
 
 /**
@@ -127,7 +182,7 @@ const asked = (folder, trusted) => {
  * @returns {Promise<Readonly<Record<string, unknown>>>}
  */
 const serverIn = async (folder, trusted) => {
-	const answer = JSON.parse((await asked(folder, trusted)).stdout);
+	const answer = JSON.parse(await asked(folder, trusted));
 	const { transport } = answer;
 
 	if (!transport?.type) {

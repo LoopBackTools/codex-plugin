@@ -62,6 +62,8 @@ folder and once at the top of the disk, where no project's settings reach. Both 
   runs the other scripts.
 - **On Windows, Codex gives a hook's line to PowerShell,** which runs a quoted path only behind `&`. It gives it to
   `cmd.exe` only where there is no PowerShell. The line fails there, and Codex refuses the call.
+- **Where `codex` gives no answer within 20 seconds,** it is ended with everything it started, and approvals are
+  refused.
 - **Where the script itself doesn't run, or takes too long,** Codex refuses the call too (`onFailure`), from
   0.173.0 on.
 

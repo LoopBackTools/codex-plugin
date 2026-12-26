@@ -80,10 +80,14 @@ describe("an approval in a real Codex", { timeout: 120_000 }, () => {
 	});
 
 	// Its answer takes twenty seconds: how long the plugin waits for Codex. Windows has a case of its own in
-	// windows.test.ts, as this one's programs are scripts for sh.
+	// windows.test.ts, as this one's programs are scripts for sh. It starts a second program, as npm's does, and
+	// closing the approval fails where either still runs.
 	it.skipIf(process.platform === "win32")("isn't given where codex never answers", async () => {
 		const other: Array<Held> = [];
-		const hangs = "trap '' TERM INT HUP\nwhile :; do sleep 1; done";
+
+		const hangs =
+			'trap "" TERM INT HUP\nif [ "$1" != second ]; then "$0" second & fi\nwhile :; do sleep 1; done';
+
 		approval = await startApproval(other, finding({ node: NODE, codex: hangs }));
 		await until(() => expect(other).toHaveLength(1));
 		other[0]?.inbox("allow");

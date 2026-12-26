@@ -82,6 +82,14 @@ const scriptIn = (folder: string, status: number, name = "node") => {
 	return ran;
 };
 
+const isRunning = (id: number) => {
+	try {
+		return process.kill(id, 0);
+	} catch {
+		return false;
+	}
+};
+
 /**
  * A `codex` in a folder that never ends, as npm installs one: a `codex.cmd` that starts a `node`. Each leaves a
  * file named after its process. Returns those processes, which are ended with the test.
@@ -155,7 +163,7 @@ const pathOf = (program: string) =>
 let shell = "";
 
 /** How long a line has, in milliseconds: more than the plugin gives Codex to answer, and far less than Codex a hook. */
-const LINE_MS = 40_000;
+const LINE_MS = 30_000;
 
 /** What a line's process is given in a project: the event, and the plugin's folder by its name. */
 const given = (event: string, cwd: string, PATH: string) => ({
@@ -178,12 +186,14 @@ const running = (event: string, script: string, cwd: string, PATH = PERSONS) => 
 	const line = lineFor(event, script);
 	expect(line).not.toBe("");
 
-	const { status, stdout, stderr } = spawnSync(
+	const { error, status, stdout, stderr } = spawnSync(
 		shell,
 		["-NoProfile", "-Command", line],
 		given(event, cwd, PATH),
 	);
 
+	// Codex waits until nothing holds what the line prints to. A line that is cut off here can have ended with 0.
+	expect(error, "the line was cut off").toBeUndefined();
 	expect(status, stderr).toBe(0);
 
 	// SAFETY: a script prints one JSON object, or nothing.
@@ -264,7 +274,6 @@ describe.runIf(isWindows).each(["pwsh", "powershell"])("the check on Windows, in
 		expect(existsSync(ran)).toBe(false);
 	});
 
-	// The line has ended only once nothing holds what it prints to, the Codex it started among them.
 	it("refuses in time where codex never answers", { timeout: 2 * LINE_MS }, () => {
 		const folder = join(root, "hanging-codex");
 		const processes = hangingCodexIn(folder);
@@ -273,8 +282,9 @@ describe.runIf(isWindows).each(["pwsh", "powershell"])("the check on Windows, in
 		expect(refuses(output)).toBe(true);
 		expect(output?.systemMessage).toContain("couldn't ask Codex");
 
-		// It was asked in the project and outside it.
+		// It was asked in the project and outside it, and neither is left running.
 		expect(processes()).toHaveLength(2);
+		expect(processes().filter(isRunning)).toEqual([]);
 	});
 
 	it.each(EVENTS)("says nothing in a project that names none, on %s", (event) => {
