@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2 (unreleased)
+
+Run `codex plugin marketplace upgrade`, restart Codex, and trust the plugin's hooks when it asks.
+
+- The plugin works on Windows. If you removed it there, run `codex plugin marketplace upgrade` and then
+  `codex plugin add loopback@loopback`.
+- Until you trust them, the hooks don't run, and approvals stay in the terminal.
+- In a folder that's no longer there, approvals are refused, and you're told why.
+- If `codex` doesn't answer the plugin within 20 seconds, the plugin now ends it and everything it started.
+
 ## 0.1.1 (2026-12-25)
 
 This is a security update. Run `codex plugin marketplace upgrade`, restart Codex, and trust the plugin's hooks
