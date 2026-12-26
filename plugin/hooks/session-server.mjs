@@ -14,7 +14,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { foreignServer, isThere, OWN_CONFIG } from "./project-server.mjs";
+import { foreignServer, OWN_CONFIG } from "./project-server.mjs";
 
 /** @typedef {import("./event.mjs").HookEvent} HookEvent */
 /** @typedef {import("./project-server.mjs").Found} Found */
@@ -117,8 +117,9 @@ export const otherServer = async (event) => {
 
 	const here = event.cwd ?? process.cwd();
 
-	// No settings are found in a folder that isn't there, which doesn't say that there are none.
-	if (!isThere(here)) {
+	// No settings are found in a folder that isn't there, which doesn't say that there are none. The one the session
+	// began in may have gone since: what was found there is kept, and a resumed session connects its servers anew.
+	if (!existsSync(here)) {
 		return { files: [join(here, ".codex", "config.toml")], what: "unsaid" };
 	}
 

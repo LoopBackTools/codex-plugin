@@ -57,7 +57,7 @@ const upFrom = (folder) => {
 };
 
 /** Whether anything is at a path. What can't be looked at counts. @param {string} path */
-export const isThere = (path) => {
+const isThere = (path) => {
 	try {
 		lstatSync(path);
 

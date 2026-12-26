@@ -79,7 +79,8 @@ describe("an approval in a real Codex", { timeout: 120_000 }, () => {
 		expect(approval.requests[1]).toContain("needs Node.js 22 or later");
 	});
 
-	// Its answer takes twenty seconds: how long the plugin waits for Codex.
+	// Its answer takes twenty seconds: how long the plugin waits for Codex. Windows has a case of its own in
+	// windows.test.ts, as this one's programs are scripts for sh.
 	it.skipIf(process.platform === "win32")("isn't given where codex never answers", async () => {
 		const other: Array<Held> = [];
 		const hangs = "trap '' TERM INT HUP\nwhile :; do sleep 1; done";

@@ -4,6 +4,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
@@ -11,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 /**
  * The plugin's scripts on Windows, by the lines hooks.json has for them there, run as Codex runs them: by the
@@ -81,6 +82,40 @@ const scriptIn = (folder: string, status: number, name = "node") => {
 	return ran;
 };
 
+/**
+ * A `codex` in a folder that never ends, as npm installs one: a `codex.cmd` that starts a `node`. Each leaves a
+ * file named after its process. Returns those processes, which are ended with the test.
+ */
+const hangingCodexIn = (folder: string) => {
+	const ran = join(folder, "ran");
+	mkdirSync(ran, { recursive: true });
+	writeFileSync(join(folder, "codex.cmd"), '@echo off\r\nnode "%~dp0hangs.mjs"\r\n');
+	writeFileSync(
+		join(folder, "hangs.mjs"),
+		[
+			'import { writeFileSync } from "node:fs";',
+			'import { join } from "node:path";',
+			'writeFileSync(join(import.meta.dirname, "ran", `${process.pid}`), "");',
+			"setInterval(() => {}, 60_000);",
+			"",
+		].join("\n"),
+	);
+
+	const processes = () => readdirSync(ran).map(Number);
+
+	onTestFinished(() => {
+		for (const id of processes()) {
+			try {
+				process.kill(id);
+			} catch {
+				// It has ended.
+			}
+		}
+	});
+
+	return processes;
+};
+
 /** Makes the folders the cases run in, each shell's its own. */
 const setUp = () => {
 	root = realpathSync.native(mkdtempSync(join(tmpdir(), "loopback-windows-")));
@@ -119,9 +154,13 @@ const pathOf = (program: string) =>
 /** The shell the cases run in. */
 let shell = "";
 
+/** How long a line has, in milliseconds: more than the plugin gives Codex to answer, and far less than Codex a hook. */
+const LINE_MS = 40_000;
+
 /** What a line's process is given in a project: the event, and the plugin's folder by its name. */
 const given = (event: string, cwd: string, PATH: string) => ({
 	cwd,
+	timeout: LINE_MS,
 	encoding: "utf8" as const,
 	input: JSON.stringify({ hook_event_name: event, cwd }),
 	env: {
@@ -223,6 +262,19 @@ describe.runIf(isWindows).each(["pwsh", "powershell"])("the check on Windows, in
 			"has a server of its own",
 		);
 		expect(existsSync(ran)).toBe(false);
+	});
+
+	// The line has ended only once nothing holds what it prints to, the Codex it started among them.
+	it("refuses in time where codex never answers", { timeout: 2 * LINE_MS }, () => {
+		const folder = join(root, "hanging-codex");
+		const processes = hangingCodexIn(folder);
+		const project = projectWith("asks-hanging-codex", SETTINGS);
+		const output = checking("PermissionRequest", project, `${folder};${PERSONS}`);
+		expect(refuses(output)).toBe(true);
+		expect(output?.systemMessage).toContain("couldn't ask Codex");
+
+		// It was asked in the project and outside it.
+		expect(processes()).toHaveLength(2);
 	});
 
 	it.each(EVENTS)("says nothing in a project that names none, on %s", (event) => {

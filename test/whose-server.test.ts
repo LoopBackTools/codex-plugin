@@ -432,6 +432,22 @@ describe("a session", () => {
 		expect(approving(repositoryWith(), home, more, env)).toBeUndefined();
 	});
 
+	it("is refused where a link leads to a folder that isn't there", () => {
+		const link = join(root, "link-to-gone");
+		symlinkSync(join(root, "gone-behind"), link);
+		expect(approving(link, homeWith(""))).toMatchObject({
+			behavior: "deny",
+			message: expect.stringContaining("couldn't ask Codex"),
+		});
+	});
+
+	it("isn't refused where the folder it began in has gone since", () => {
+		const file = join(root, "began-in-gone.jsonl");
+		const payload = { cwd: join(root, "gone-since") };
+		writeFileSync(file, `${JSON.stringify({ type: "session_meta", payload })}\n{}\n`);
+		expect(approving(repositoryWith(), homeWith(""), { transcript_path: file })).toBeUndefined();
+	});
+
 	it("is told once where the plugin can't read which folder it began in", () => {
 		expect(toldWith("other.jsonl", '{"session":{"folder":"/"}}\n')).toContain(
 			"can't check this version",
