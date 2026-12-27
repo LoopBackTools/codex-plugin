@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.2 (unreleased)
+## 0.1.2 (2026-12-27)
 
 Run `codex plugin marketplace upgrade`, restart Codex, and trust the plugin's hooks when it asks.
 
